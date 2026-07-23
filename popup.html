@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Kojo Builds — Bulk Email</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <span class="logo">K</span>
+      <span class="title">Kojo Builds — Email</span>
+    </header>
+
+    <main>
+      <label>
+        <span>Target trade <em>(used in the template)</em></span>
+        <input id="trade" type="text" autocomplete="off" placeholder="electricians" />
+      </label>
+      <p class="hint" id="tradeStatus"></p>
+
+      <hr style="border: none; border-top: 1px solid #e4ebf5; margin: 14px 0;" />
+
+      <label>
+        <span>Email one prospect</span>
+        <input id="emailAddr" type="email" autocomplete="off" placeholder="name@business.com" />
+      </label>
+      <div class="actions">
+        <button id="send-email" class="btn" type="button">✉ Send</button>
+      </div>
+      <p class="hint" id="emailStatus"></p>
+
+      <hr style="border: none; border-top: 1px solid #e4ebf5; margin: 14px 0;" />
+
+      <label>
+        <span>Bulk email — one per line <em>(email, or email, trade)</em></span>
+        <textarea id="bulkEmails" rows="6" placeholder="a@company.co.uk&#10;b@firm.com, plumbers"></textarea>
+      </label>
+      <div class="actions">
+        <button id="send-batch" class="btn primary" type="button">🕖 Schedule for 7am (max 50/day)</button>
+      </div>
+      <p class="hint" id="batchStatus"></p>
+    </main>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
