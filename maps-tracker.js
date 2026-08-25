@@ -52,7 +52,8 @@
     if (!box || box.width < 80) return { left: 78, width: 400 };
     // The title is inset from the column edge; back that padding out.
     const pad = 24;
-    return { left: Math.max(8, Math.round(box.left - pad)), width: Math.round(box.width + pad * 2) };
+    const w = Math.max(360, Math.round(box.width + pad * 2));
+    return { left: Math.max(8, Math.round(box.left - pad)), width: w };
   }
 
   /** Pull name / phone / address out of the open place panel. */
@@ -91,7 +92,8 @@
           payload: {
             phone: place.phone,
             businessName: place.name,
-            status,
+            // null means "leave the status alone" — used when saving a note.
+            ...(status ? { status } : {}),
             brand: BRAND,
             ...extra,
           },
@@ -99,6 +101,51 @@
         (res) => resolve(res)
       );
     });
+  }
+
+  /**
+   * Free-text note for the business. Saves on Enter or on blur, and
+   * deliberately sends no status — jotting "ask for Dave after 3pm" shouldn't
+   * mark the place as contacted.
+   */
+  function noteField(place, known) {
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "flex:1 1 180px;min-width:150px;position:relative;";
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.placeholder = "Notes…";
+    input.value = (known && known.notes) || "";
+    input.style.cssText =
+      "width:100%;box-sizing:border-box;padding:7px 10px;border-radius:8px;" +
+      "border:1px solid #d6e0f0;background:#fbfcfe;color:#0b1b3b;font-size:12px;" +
+      "font-family:inherit;outline:none;";
+    input.addEventListener("focus", () => { input.style.borderColor = "#7aa800"; });
+
+    let saved = input.value;
+    const save = async () => {
+      const val = input.value.trim();
+      if (val === saved) return;
+      input.style.borderColor = "#d6e0f0";
+      const res = await send(place, null, { notes: val });
+      if (res && res.ok) {
+        saved = val;
+        const rec = cache.get(place.key) || {};
+        cache.set(place.key, { ...rec, notes: val });
+        input.style.borderColor = "#22c55e";
+        setTimeout(() => { input.style.borderColor = "#d6e0f0"; }, 900);
+      } else {
+        input.style.borderColor = "#ef4444";
+      }
+    };
+    input.addEventListener("blur", save);
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation(); // Maps has single-key shortcuts; don't let them fire
+      if (e.key === "Enter") { e.preventDefault(); input.blur(); }
+    });
+
+    wrap.appendChild(input);
+    return wrap;
   }
 
   function chip(text, colour) {
@@ -220,8 +267,8 @@
     // and marking it as such would make you skip a business you never spoke
     // to. Status only moves once someone actually responds.
     bar.appendChild(mark("not_interested", "✕ Not interested"));
-    bar.appendChild(mark("callback", "↻ Call back"));
     bar.appendChild(mark("booked", "📅 Demo booked"));
+    bar.appendChild(noteField(place, known));
 
     document.body.appendChild(bar);
   }
