@@ -42,6 +42,19 @@
   const cache = new Map(); // normalized phone -> record
 
 
+  /**
+   * Left edge and width of the place-panel column, measured from the title.
+   * Falls back to sensible defaults if the title can't be found.
+   */
+  function panelRect() {
+    const h1 = document.querySelector("h1");
+    const box = h1 && h1.getBoundingClientRect();
+    if (!box || box.width < 80) return { left: 78, width: 400 };
+    // The title is inset from the column edge; back that padding out.
+    const pad = 24;
+    return { left: Math.max(8, Math.round(box.left - pad)), width: Math.round(box.width + pad * 2) };
+  }
+
   /** Pull name / phone / address out of the open place panel. */
   function readPanel() {
     const h1 = document.querySelector('h1');
@@ -137,12 +150,16 @@
     // clipped by their scroll container, or lost whenever they reshuffle the
     // layout. Pinned over the bottom of the panel column it is always visible,
     // never scrolls away, and does not depend on finding the right container.
+    // Match the panel column's real geometry rather than assuming it — Google
+    // varies the panel width with the window, and a hardcoded left/width
+    // overhangs onto the map.
+    const col = panelRect();
     bar.style.cssText =
-      "position:fixed;left:110px;bottom:14px;width:min(548px,calc(100vw - 130px));" +
+      `position:fixed;left:${col.left}px;bottom:14px;width:${col.width}px;` +
       "display:flex;gap:7px;align-items:center;flex-wrap:wrap;padding:10px 12px;" +
       "background:#ffffff;border:1px solid #d6e0f0;border-radius:12px;" +
       "box-shadow:0 6px 20px rgba(11,27,59,0.16);font-family:Roboto,Arial,sans-serif;" +
-      "z-index:2147483000;";
+      "box-sizing:border-box;z-index:2147483000;";
 
     const title = document.createElement("span");
     title.textContent = place.name;
