@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Dygiko — Email Outreach",
-  "version": "1.4.0",
-  "description": "Adds an Email button to every business on Google — click, type the email, and it queues your Dygiko template to send at 7am from your Zoho, then logs the lead.",
+  "name": "Dygiko \u2014 Email Outreach",
+  "version": "1.5.0",
+  "description": "Adds an Email button to every business on Google \u2014 click, type the email, and it queues your Dygiko template to send at 7am from your Zoho, then logs the lead.",
   "permissions": [
     "storage"
   ],
@@ -12,10 +12,12 @@
     "https://www.google.ie/*",
     "https://dygiko.com/*",
     "https://www.dygiko.com/*",
-    "*://*/*"
+    "*://*/*",
+    "https://kojobuilds.com/*",
+    "https://www.kojobuilds.com/*"
   ],
   "action": {
-    "default_title": "Dygiko — Email (click a business's ✉ Email button)"
+    "default_title": "Dygiko \u2014 Email (click a business's \u2709 Email button)"
   },
   "icons": {
     "16": "icons/icon16.png",
@@ -37,6 +39,18 @@
       ],
       "js": [
         "inline.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://www.google.com/maps/*",
+        "https://www.google.co.uk/maps/*",
+        "https://www.google.ie/maps/*"
+      ],
+      "js": [
+        "maps-tracker.js"
       ],
       "run_at": "document_idle",
       "all_frames": false

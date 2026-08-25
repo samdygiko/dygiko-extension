@@ -3,6 +3,27 @@
 // scripts; the service worker has cross-origin access for hosts in
 // host_permissions. No tab/window is ever opened.
 
+// --- Shared call registry -------------------------------------------------
+// Lives on the Kojo API for BOTH brands, so Kojo and Dygiko can see who each
+// other has already rung. Keyed on the normalized phone number.
+const CONTACTED_API = "https://www.kojobuilds.com/api/contacted";
+
+async function getContacted(phones) {
+  const qs = new URLSearchParams({ token: "kojo-ext-9f3b7c21" });
+  if (phones && phones.length) qs.set("phones", phones.join(","));
+  const res = await fetch(`${CONTACTED_API}?${qs.toString()}`);
+  return res.json();
+}
+
+async function setContacted(payload) {
+  const res = await fetch(CONTACTED_API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: "kojo-ext-9f3b7c21", ...payload }),
+  });
+  return res.json();
+}
+
 async function addLead(lead) {
   const res = await fetch("https://www.dygiko.com/api/add-lead", {
     method: "POST",
@@ -141,6 +162,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     findEmails(msg.site)
       .then((emails) => sendResponse({ ok: true, emails }))
       .catch((e) => sendResponse({ ok: false, error: String(e) }));
+    return true;
+  }
+  if (msg && msg.type === "getContacted") {
+    getContacted(msg.phones)
+      .then((r) => sendResponse(r))
+      .catch((e) => sendResponse({ error: String(e) }));
+    return true;
+  }
+  if (msg && msg.type === "setContacted") {
+    setContacted(msg.payload)
+      .then((r) => sendResponse(r))
+      .catch((e) => sendResponse({ error: String(e) }));
     return true;
   }
   if (msg && msg.type === "addLead") {
