@@ -42,46 +42,6 @@
   const cache = new Map(); // normalized phone -> record
 
 
-  /** The scrollable place-panel column, found by walking up from the title. */
-  function panelScroller() {
-    let el = document.querySelector("h1");
-    while (el && el !== document.body) {
-      const oy = getComputedStyle(el).overflowY;
-      if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight + 40) return el;
-      el = el.parentElement;
-    }
-    return null;
-  }
-
-  /**
-   * Where to put the bar. Preference order, most to least specific — Google
-   * reshuffles this panel often, so each is a fallback for the one above.
-   *   1. top of the scrollable panel column (sticky lives here)
-   *   2. just above the address/phone list
-   *   3. straight after the title block
-   */
-  function insertionPoint() {
-    const scroller = panelScroller();
-    if (scroller && scroller.firstElementChild) {
-      return { host: scroller, before: scroller.firstElementChild };
-    }
-    const addr = document.querySelector('[data-item-id="address"]');
-    const addrBlock = addr && addr.closest("div[role='region'], div");
-    if (addrBlock && addrBlock.parentElement) {
-      return { host: addrBlock.parentElement, before: addrBlock };
-    }
-    const h1 = document.querySelector("h1");
-    if (h1 && h1.parentElement && h1.parentElement.parentElement) {
-      return { host: h1.parentElement.parentElement, before: h1.parentElement.nextElementSibling };
-    }
-    return null;
-  }
-
-  function place_insert(host, before, bar) {
-    if (before && before.parentElement === host) host.insertBefore(bar, before);
-    else host.appendChild(bar);
-  }
-
   /** Pull name / phone / address out of the open place panel. */
   function readPanel() {
     const h1 = document.querySelector('h1');
@@ -154,11 +114,15 @@
 
   async function render() {
     const place = readPanel();
-    if (!place) return;
+    // Panel closed (back to the results list) — clear the overlay so it can't
+    // sit there showing a business you've navigated away from.
+    if (!place) {
+      const stale = document.querySelector(".dygiko-tracker");
+      if (stale) stale.remove();
+      return;
+    }
 
-    const spot = insertionPoint();
-    if (!spot) return;
-    const { host, before } = spot;
+
 
     // Already drawn for this place? Leave it alone.
     const existing = document.querySelector(".dygiko-tracker");
@@ -168,16 +132,28 @@
     const bar = document.createElement("div");
     bar.className = "dygiko-tracker";
     bar.dataset.place = place.name;
+    // Deliberately a FIXED overlay rather than an element inside Google's
+    // panel. Injecting into their DOM meant it got buried below the fold,
+    // clipped by their scroll container, or lost whenever they reshuffle the
+    // layout. Pinned over the bottom of the panel column it is always visible,
+    // never scrolls away, and does not depend on finding the right container.
     bar.style.cssText =
-      "display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin:0 0 8px;padding:10px 12px;" +
-      "background:#f6f8fc;border-bottom:1px solid #e4ebf5;font-family:inherit;" +
-      // Sticks to the top of the panel, so it stays visible however far you
-      // scroll through hours, reviews and the rest.
-      "position:sticky;top:0;z-index:20;box-shadow:0 2px 6px rgba(11,27,59,0.06);";
+      "position:fixed;left:110px;bottom:14px;width:min(548px,calc(100vw - 130px));" +
+      "display:flex;gap:7px;align-items:center;flex-wrap:wrap;padding:10px 12px;" +
+      "background:#ffffff;border:1px solid #d6e0f0;border-radius:12px;" +
+      "box-shadow:0 6px 20px rgba(11,27,59,0.16);font-family:Roboto,Arial,sans-serif;" +
+      "z-index:2147483000;";
+
+    const title = document.createElement("span");
+    title.textContent = place.name;
+    title.style.cssText =
+      "font-size:13px;font-weight:700;color:#0b1b3b;margin-right:2px;max-width:190px;" +
+      "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+    bar.appendChild(title);
 
     if (!place.key) {
       bar.appendChild(chip("No phone listed", "#7c89a3"));
-      place_insert(host, before, bar);
+      document.body.appendChild(bar);
       return;
     }
 
@@ -230,7 +206,7 @@
     bar.appendChild(mark("callback", "↻ Call back"));
     bar.appendChild(mark("booked", "📅 Demo booked"));
 
-    place_insert(host, before, bar);
+    document.body.appendChild(bar);
   }
 
   /** Warm the cache for whatever is on screen, then draw. */
