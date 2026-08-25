@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Dygiko \u2014 Email Outreach",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Adds an Email button to every business on Google \u2014 click, type the email, and it queues your Dygiko template to send at 7am from your Zoho, then logs the lead.",
   "permissions": [
     "storage"

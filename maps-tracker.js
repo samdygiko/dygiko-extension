@@ -41,6 +41,47 @@
 
   const cache = new Map(); // normalized phone -> record
 
+
+  /** The scrollable place-panel column, found by walking up from the title. */
+  function panelScroller() {
+    let el = document.querySelector("h1");
+    while (el && el !== document.body) {
+      const oy = getComputedStyle(el).overflowY;
+      if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight + 40) return el;
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  /**
+   * Where to put the bar. Preference order, most to least specific — Google
+   * reshuffles this panel often, so each is a fallback for the one above.
+   *   1. top of the scrollable panel column (sticky lives here)
+   *   2. just above the address/phone list
+   *   3. straight after the title block
+   */
+  function insertionPoint() {
+    const scroller = panelScroller();
+    if (scroller && scroller.firstElementChild) {
+      return { host: scroller, before: scroller.firstElementChild };
+    }
+    const addr = document.querySelector('[data-item-id="address"]');
+    const addrBlock = addr && addr.closest("div[role='region'], div");
+    if (addrBlock && addrBlock.parentElement) {
+      return { host: addrBlock.parentElement, before: addrBlock };
+    }
+    const h1 = document.querySelector("h1");
+    if (h1 && h1.parentElement && h1.parentElement.parentElement) {
+      return { host: h1.parentElement.parentElement, before: h1.parentElement.nextElementSibling };
+    }
+    return null;
+  }
+
+  function place_insert(host, before, bar) {
+    if (before && before.parentElement === host) host.insertBefore(bar, before);
+    else host.appendChild(bar);
+  }
+
   /** Pull name / phone / address out of the open place panel. */
   function readPanel() {
     const h1 = document.querySelector('h1');
@@ -115,12 +156,12 @@
     const place = readPanel();
     if (!place) return;
 
-    const host = document.querySelector('[data-item-id="address"]')?.closest("div")?.parentElement
-      || document.querySelector('h1')?.parentElement;
-    if (!host) return;
+    const spot = insertionPoint();
+    if (!spot) return;
+    const { host, before } = spot;
 
     // Already drawn for this place? Leave it alone.
-    const existing = host.querySelector(".dygiko-tracker");
+    const existing = document.querySelector(".dygiko-tracker");
     if (existing && existing.dataset.place === place.name) return;
     if (existing) existing.remove();
 
@@ -128,12 +169,15 @@
     bar.className = "dygiko-tracker";
     bar.dataset.place = place.name;
     bar.style.cssText =
-      "display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin:12px 0;padding:10px;" +
-      "border-radius:10px;background:#f6f8fc;border:1px solid #e4ebf5;font-family:inherit;";
+      "display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin:0 0 8px;padding:10px 12px;" +
+      "background:#f6f8fc;border-bottom:1px solid #e4ebf5;font-family:inherit;" +
+      // Sticks to the top of the panel, so it stays visible however far you
+      // scroll through hours, reviews and the rest.
+      "position:sticky;top:0;z-index:20;box-shadow:0 2px 6px rgba(11,27,59,0.06);";
 
     if (!place.key) {
       bar.appendChild(chip("No phone listed", "#7c89a3"));
-      host.appendChild(bar);
+      place_insert(host, before, bar);
       return;
     }
 
@@ -179,12 +223,14 @@
         }
       });
 
-    bar.appendChild(mark("called", "📞 Called"));
+    // No "Called" button on purpose — a dial with no answer isn't contact,
+    // and marking it as such would make you skip a business you never spoke
+    // to. Status only moves once someone actually responds.
     bar.appendChild(mark("not_interested", "✕ Not interested"));
     bar.appendChild(mark("callback", "↻ Call back"));
     bar.appendChild(mark("booked", "📅 Demo booked"));
 
-    host.appendChild(bar);
+    place_insert(host, before, bar);
   }
 
   /** Warm the cache for whatever is on screen, then draw. */
