@@ -45,19 +45,31 @@
   // stores it when you open kojobuilds.com/crm. No prompting: the extension
   // has no business asking for a name the CRM already knows.
   let ME = "";
+
+  // A record is only valid if crm-identity.js wrote it (source "crm") and it
+  // is recent. That rules out a name typed into the old prompt, and means an
+  // identity goes stale rather than unlocking the extension indefinitely.
+  const MAX_AGE = 14 * 24 * 60 * 60 * 1000; // 14 days
+  function nameFrom(rec) {
+    if (!rec || typeof rec !== "object") return "";      // legacy plain string
+    if (rec.source !== "crm" || !rec.name) return "";
+    if (!rec.at || Date.now() - rec.at > MAX_AGE) return "";
+    return rec.name;
+  }
+
   function whoAmI() {
     return new Promise((resolve) => {
       chrome.storage.local.get(["dygikoCaller"], (r) => {
-        ME = (r && r.dygikoCaller) || "";
+        ME = nameFrom(r && r.dygikoCaller);
         resolve(ME);
       });
     });
   }
 
-  // Pick up a sign-in that happens in another tab while Maps is open.
+  // Pick up a sign-in or sign-out that happens in another tab while Maps is open.
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local" || !changes.dygikoCaller) return;
-    ME = changes.dygikoCaller.newValue || "";
+    ME = nameFrom(changes.dygikoCaller.newValue);
     const bar = document.querySelector(".dygiko-tracker");
     if (bar) { bar.remove(); render(); }
   });
@@ -437,17 +449,31 @@
       return;
     }
 
+    // Locked. Nothing below this renders, so no call can be logged
+    // anonymously and no lead can be claimed without a name against it.
     if (!ME) {
-      const warn = chip("Sign in to the CRM to claim leads", "#f59e0b");
+      bar.style.background = "#fffaf0";
+      bar.style.borderColor = "#f0c37a";
+
+      const lock = document.createElement("span");
+      lock.textContent = "\uD83D\uDD12";
+      lock.style.cssText = "font-size:15px;";
+
+      const msg = document.createElement("span");
+      msg.textContent = "Sign in to your CRM to use the call tracker";
+      msg.style.cssText =
+        "font-size:13px;font-weight:600;color:#8a5a00;flex:1 1 auto;";
+
       const link = document.createElement("a");
       link.href = "https://www.dygiko.com/crm";
       link.target = "_blank";
       link.rel = "noopener";
-      link.textContent = "Open CRM";
+      link.textContent = "Open CRM \u2197";
       link.style.cssText =
-        "padding:7px 11px;border-radius:8px;border:1px solid #d6e0f0;color:#0b1b3b;" +
+        "padding:7px 13px;border-radius:8px;border:none;background:#8a5a00;color:#fff;" +
         "font-size:12px;font-weight:600;text-decoration:none;font-family:inherit;";
-      bar.append(warn, link);
+
+      bar.append(lock, msg, link);
       document.body.appendChild(bar);
       return;
     }
