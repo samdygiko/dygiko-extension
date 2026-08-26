@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Dygiko \u2014 Call Tracker",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Tracks who you've called on Google Maps. Mark a business not interested, leave a note, or book a demo straight into your Dygiko CRM.",
   "permissions": [
     "storage"
@@ -35,6 +35,17 @@
       ],
       "js": [
         "maps-tracker.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://dygiko.com/*",
+        "https://www.dygiko.com/*"
+      ],
+      "js": [
+        "crm-identity.js"
       ],
       "run_at": "document_idle",
       "all_frames": false

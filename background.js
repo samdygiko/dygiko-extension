@@ -1,4 +1,4 @@
-// Service worker — talks to the Dygiko CRM API on the content script's behalf.
+// Service worker — talks to the Kojo CRM API on the content script's behalf.
 // MV3 blocks cross-origin fetches from content scripts; the worker has
 // cross-origin access for hosts in host_permissions. No tab is ever opened.
 // (The email-outreach handlers were removed in v2 — this is a call tracker.)
@@ -9,14 +9,23 @@
 
 
 // --- Shared call registry -------------------------------------------------
-// Lives on the Dygiko API for BOTH brands, so Dygiko and Dygiko can see who each
+// Lives on the Kojo API for BOTH brands, so Kojo and Dygiko can see who each
 // other has already rung. Keyed on the normalized phone number.
-const CONTACTED_API = "https://www.dygiko.com/api/contacted";
+const CONTACTED_API = "https://www.kojobuilds.com/api/contacted";
 
 async function getContacted(phones) {
   const qs = new URLSearchParams({ token: "kojo-ext-9f3b7c21" });
   if (phones && phones.length) qs.set("phones", phones.join(","));
   const res = await fetch(`${CONTACTED_API}?${qs.toString()}`);
+  return res.json();
+}
+
+async function clearContacted(phone, by) {
+  const res = await fetch(CONTACTED_API, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: "kojo-ext-9f3b7c21", phone, by }),
+  });
   return res.json();
 }
 
@@ -30,7 +39,7 @@ async function setContacted(payload) {
 }
 
 async function addLead(lead) {
-  const res = await fetch("https://www.dygiko.com/api/add-lead", {
+  const res = await fetch("https://www.kojobuilds.com/api/add-lead", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token: "kojo-ext-9f3b7c21", ...lead }),
@@ -41,7 +50,7 @@ async function addLead(lead) {
 
 
 async function queueBatch(items) {
-  const res = await fetch("https://www.dygiko.com/api/schedule-followup", {
+  const res = await fetch("https://www.kojobuilds.com/api/schedule-followup", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token: "kojo-ext-9f3b7c21", items }),
@@ -137,6 +146,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
   if (msg && msg.type === "getContacted") {
     getContacted(msg.phones)
+      .then((r) => sendResponse(r))
+      .catch((e) => sendResponse({ error: String(e) }));
+    return true;
+  }
+  if (msg && msg.type === "clearContacted") {
+    clearContacted(msg.phone, msg.by)
       .then((r) => sendResponse(r))
       .catch((e) => sendResponse({ error: String(e) }));
     return true;

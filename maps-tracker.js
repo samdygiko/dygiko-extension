@@ -41,24 +41,26 @@
 
   const cache = new Map(); // normalized phone -> record
 
-  // Identity. Every write is stamped with this so a lead someone is already
-  // working shows as theirs rather than being called twice. Asked once, then
-  // remembered; change it from the extension's storage if it ever needs to.
+  // Identity comes from whoever is signed into the CRM — crm-identity.js
+  // stores it when you open kojobuilds.com/crm. No prompting: the extension
+  // has no business asking for a name the CRM already knows.
   let ME = "";
   function whoAmI() {
     return new Promise((resolve) => {
       chrome.storage.local.get(["dygikoCaller"], (r) => {
-        const saved = r && r.dygikoCaller;
-        if (saved) { ME = saved; return resolve(saved); }
-        const name = (window.prompt("Your name (so the team can see who is working a lead):") || "").trim();
-        if (name) {
-          ME = name;
-          chrome.storage.local.set({ dygikoCaller: name });
-        }
+        ME = (r && r.dygikoCaller) || "";
         resolve(ME);
       });
     });
   }
+
+  // Pick up a sign-in that happens in another tab while Maps is open.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !changes.dygikoCaller) return;
+    ME = changes.dygikoCaller.newValue || "";
+    const bar = document.querySelector(".dygiko-tracker");
+    if (bar) { bar.remove(); render(); }
+  });
 
 
   /**
@@ -431,6 +433,21 @@
       return;
     }
 
+    if (!ME) {
+      const warn = chip("Sign in to the CRM to claim leads", "#f59e0b");
+      const link = document.createElement("a");
+      link.href = "https://www.dygiko.com/crm";
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = "Open CRM";
+      link.style.cssText =
+        "padding:7px 11px;border-radius:8px;border:1px solid #d6e0f0;color:#0b1b3b;" +
+        "font-size:12px;font-weight:600;text-decoration:none;font-family:inherit;";
+      bar.append(warn, link);
+      document.body.appendChild(bar);
+      return;
+    }
+
     const known = cache.get(place.key);
 
     // Someone else is already working this one. Show who and stop, rather
@@ -453,6 +470,28 @@
       const colour = STATUS_COLOUR[known.status] || ACCENT;
       const who = known.brand && known.brand !== BRAND ? ` · ${known.brand}` : "";
       bar.appendChild(chip(`${STATUS_LABEL[known.status] || known.status}${who}`, colour));
+
+      // Undo — mis-taps happen, and testing shouldn't leave a fake booking
+      // sitting in the shared registry with nothing to clear it.
+      bar.appendChild(
+        actionButton("\u21ba Undo", "#7c89a3", async (btn) => {
+          btn.textContent = "\u2026";
+          const res = await new Promise((resolve) =>
+            chrome.runtime.sendMessage(
+              { type: "clearContacted", phone: place.phone, by: ME },
+              resolve
+            )
+          );
+          if (res && res.ok) {
+            cache.delete(place.key);
+            bar.remove();
+            refresh();
+          } else {
+            btn.textContent = "Failed";
+            setTimeout(() => { btn.textContent = "\u21ba Undo"; }, 1500);
+          }
+        })
+      );
       if (known.bookingDateTime) {
         const d = new Date(known.bookingDateTime);
         if (!isNaN(d)) {
@@ -565,6 +604,6 @@
     timer = setTimeout(refresh, 450);
   });
   observer.observe(document.body, { childList: true, subtree: true });
-  // Identity first — the claimed check is meaningless without it.
+  // Identity first — the claim check is meaningless without it.
   whoAmI().then(() => setTimeout(refresh, 900));
 })();
