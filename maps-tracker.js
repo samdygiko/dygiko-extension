@@ -320,7 +320,11 @@
         location: place.address || "",
         allday: "false",
       });
-      window.open(`https://outlook.office.com/calendar/deeplink/compose?${qs}`, "_blank", "noopener");
+      // outlook.live.com is the PERSONAL Microsoft account endpoint.
+      // outlook.office.com is work/school (Entra ID) only and rejects personal
+      // accounts with AADSTS500200. the Dygiko account is currently a personal
+      // account; switch this host if it ever moves to Microsoft 365 Business.
+      window.open(`https://outlook.live.com/calendar/0/deeplink/compose?${qs}`, "_blank", "noopener");
     };
 
     const teams = document.createElement("button");
