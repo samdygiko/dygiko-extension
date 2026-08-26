@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Dygiko \u2014 Email Outreach",
-  "version": "1.7.0",
-  "description": "Adds an Email button to every business on Google \u2014 click, type the email, and it queues your Dygiko template to send at 7am from your Zoho, then logs the lead.",
+  "name": "Dygiko \u2014 Call Tracker",
+  "version": "2.1.0",
+  "description": "Tracks who you've called on Google Maps. Mark a business not interested, leave a note, or book a demo straight into your Dygiko CRM.",
   "permissions": [
     "storage"
   ],
@@ -12,12 +12,11 @@
     "https://www.google.ie/*",
     "https://dygiko.com/*",
     "https://www.dygiko.com/*",
-    "*://*/*",
     "https://kojobuilds.com/*",
     "https://www.kojobuilds.com/*"
   ],
   "action": {
-    "default_title": "Dygiko \u2014 Email (click a business's \u2709 Email button)"
+    "default_title": "Dygiko \u2014 Call Tracker (open a business on Google Maps)"
   },
   "icons": {
     "16": "icons/icon16.png",
@@ -28,21 +27,6 @@
     "service_worker": "background.js"
   },
   "content_scripts": [
-    {
-      "matches": [
-        "https://www.google.com/search*",
-        "https://www.google.co.uk/search*",
-        "https://www.google.ie/search*",
-        "https://www.google.com/maps/*",
-        "https://www.google.co.uk/maps/*",
-        "https://www.google.ie/maps/*"
-      ],
-      "js": [
-        "inline.js"
-      ],
-      "run_at": "document_idle",
-      "all_frames": false
-    },
     {
       "matches": [
         "https://www.google.com/maps/*",

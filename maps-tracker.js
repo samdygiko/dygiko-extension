@@ -41,6 +41,25 @@
 
   const cache = new Map(); // normalized phone -> record
 
+  // Identity. Every write is stamped with this so a lead someone is already
+  // working shows as theirs rather than being called twice. Asked once, then
+  // remembered; change it from the extension's storage if it ever needs to.
+  let ME = "";
+  function whoAmI() {
+    return new Promise((resolve) => {
+      chrome.storage.local.get(["dygikoCaller"], (r) => {
+        const saved = r && r.dygikoCaller;
+        if (saved) { ME = saved; return resolve(saved); }
+        const name = (window.prompt("Your name (so the team can see who is working a lead):") || "").trim();
+        if (name) {
+          ME = name;
+          chrome.storage.local.set({ dygikoCaller: name });
+        }
+        resolve(ME);
+      });
+    });
+  }
+
 
   /**
    * Left edge and width of the place-panel column, measured from the title.
@@ -76,12 +95,18 @@
       if (tel) phone = decodeURIComponent(tel.getAttribute("href").slice(4));
     }
 
+    // Google renders the category as a button under the rating — this is what
+    // fills the "(business type)" slot in the call script.
+    let category = "";
+    const catBtn = document.querySelector('button[jsaction*="category"]');
+    if (catBtn) category = catBtn.textContent.trim();
+
     const addrRow = document.querySelector('[data-item-id="address"]');
     const address = addrRow
       ? (addrRow.getAttribute("aria-label") || "").replace(/^Address:\s*/i, "").trim()
       : "";
 
-    return { name, phone, address, key: normalize(phone) };
+    return { name, phone, address, category, key: normalize(phone) };
   }
 
   function send(place, status, extra = {}) {
@@ -95,6 +120,7 @@
             // null means "leave the status alone" — used when saving a note.
             ...(status ? { status } : {}),
             brand: BRAND,
+            by: ME,
             ...extra,
           },
         },
@@ -128,6 +154,12 @@
       if (val === saved) return;
       input.style.borderColor = "#d6e0f0";
       const res = await send(place, null, { notes: val });
+      if (res && res.claimedBy) {
+        cache.set(place.key, { ...(cache.get(place.key) || {}), by: res.claimedBy });
+        input.style.borderColor = "#f59e0b";
+        input.disabled = true;
+        return;
+      }
       if (res && res.ok) {
         saved = val;
         const rec = cache.get(place.key) || {};
@@ -145,6 +177,59 @@
     });
 
     wrap.appendChild(input);
+    return wrap;
+  }
+
+  /**
+   * The cold-call script, with the business type dropped in from the Maps
+   * category and the caller's own name. Read it off the screen while the
+   * phone is ringing; Copy puts it on the clipboard for anything else.
+   */
+  function scriptPanel(place, onClose) {
+    const trade = (place.category || "businesses like yours").toLowerCase();
+    const name = ME || "Sam";
+    const text =
+      `Hi, how are you today? My name is ${name}. I build apps for ${trade} ` +
+      `to help them streamline their business — we also do websites and social ` +
+      `media management. I was wondering if you were free today, or another time, ` +
+      `for a consultation call to see how we could help your business, or to ` +
+      `discuss any projects you might have?`;
+
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "width:100%;display:flex;flex-direction:column;gap:8px;";
+
+    const body = document.createElement("p");
+    body.textContent = text;
+    body.style.cssText =
+      "margin:0;font-size:13.5px;line-height:1.55;color:#0b1b3b;font-family:inherit;";
+
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex;gap:7px;align-items:center;";
+
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.textContent = "Copy";
+    copy.style.cssText =
+      "padding:6px 12px;border-radius:8px;border:1px solid #d6e0f0;background:#fff;" +
+      "color:#0b1b3b;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;";
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        copy.textContent = "Copied";
+        setTimeout(() => { copy.textContent = "Copy"; }, 1200);
+      } catch { copy.textContent = "Press Cmd+C"; }
+    });
+
+    const close = document.createElement("button");
+    close.type = "button";
+    close.textContent = "Close";
+    close.style.cssText =
+      "padding:6px 11px;border-radius:8px;border:1px solid #d6e0f0;background:transparent;" +
+      "color:#7c89a3;font-size:12px;cursor:pointer;font-family:inherit;";
+    close.addEventListener("click", onClose);
+
+    row.append(copy, close);
+    wrap.append(body, row);
     return wrap;
   }
 
@@ -294,6 +379,23 @@
     }
 
     const known = cache.get(place.key);
+
+    // Someone else is already working this one. Show who and stop, rather
+    // than offering buttons that would let two people call the same shop.
+    const owner = known && known.by;
+    if (owner && ME && owner !== ME) {
+      const who = known.brand && known.brand !== BRAND ? `${owner} (${known.brand})` : owner;
+      bar.appendChild(chip(`Being worked by ${who}`, "#f59e0b"));
+      if (known.notes) {
+        const n = document.createElement("span");
+        n.textContent = known.notes;
+        n.style.cssText = "font-size:12px;color:#7c89a3;flex:1 1 160px;min-width:120px;";
+        bar.appendChild(n);
+      }
+      document.body.appendChild(bar);
+      return;
+    }
+
     if (known && known.status) {
       const colour = STATUS_COLOUR[known.status] || ACCENT;
       const who = known.brand && known.brand !== BRAND ? ` · ${known.brand}` : "";
@@ -316,6 +418,13 @@
 
     const commit = async (status, extra, fail) => {
       const res = await send(place, status, extra);
+      if (res && res.claimedBy) {
+        // Someone claimed it between the page loading and this click.
+        cache.set(place.key, { ...(cache.get(place.key) || {}), by: res.claimedBy });
+        bar.remove();
+        render();
+        return;
+      }
       if (res && res.ok) {
         // A booked demo should exist as a lead in the CRM, not only as a
         // status on the shared registry.
@@ -367,6 +476,13 @@
     // and marking it as such would make you skip a business you never spoke
     // to. Status only moves once someone actually responds.
     bar.appendChild(callButton(place));
+
+    bar.appendChild(
+      actionButton("\u2630 Script", "#6366f1", () => {
+        const prev = [...bar.childNodes];
+        bar.replaceChildren(scriptPanel(place, () => bar.replaceChildren(...prev)));
+      })
+    );
     bar.appendChild(mark("not_interested", "✕ Not interested"));
     bar.appendChild(mark("booked", "📅 Demo booked"));
     bar.appendChild(noteField(place, known));
@@ -396,5 +512,6 @@
     timer = setTimeout(refresh, 450);
   });
   observer.observe(document.body, { childList: true, subtree: true });
-  setTimeout(refresh, 1200);
+  // Identity first — the claimed check is meaningless without it.
+  whoAmI().then(() => setTimeout(refresh, 900));
 })();

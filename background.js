@@ -1,12 +1,17 @@
-// Service worker — performs the lead POST to the CRM API. Runs here (not in
+// Service worker — talks to the Dygiko CRM API on the content script's behalf.
+// MV3 blocks cross-origin fetches from content scripts; the worker has
+// cross-origin access for hosts in host_permissions. No tab is ever opened.
+// (The email-outreach handlers were removed in v2 — this is a call tracker.)
+// Originally: performs the lead POST to the CRM API. Runs here (not in
 // the content script) because MV3 blocks cross-origin fetches from content
 // scripts; the service worker has cross-origin access for hosts in
 // host_permissions. No tab/window is ever opened.
 
+
 // --- Shared call registry -------------------------------------------------
-// Lives on the Kojo API for BOTH brands, so Kojo and Dygiko can see who each
+// Lives on the Dygiko API for BOTH brands, so Dygiko and Dygiko can see who each
 // other has already rung. Keyed on the normalized phone number.
-const CONTACTED_API = "https://www.kojobuilds.com/api/contacted";
+const CONTACTED_API = "https://www.dygiko.com/api/contacted";
 
 async function getContacted(phones) {
   const qs = new URLSearchParams({ token: "kojo-ext-9f3b7c21" });
@@ -28,34 +33,18 @@ async function addLead(lead) {
   const res = await fetch("https://www.dygiko.com/api/add-lead", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: "dygiko-ext-7a2c5e91", ...lead }),
+    body: JSON.stringify({ token: "kojo-ext-9f3b7c21", ...lead }),
   });
   return res.json();
 }
 
-async function sendFollowup(email, trade) {
-  const res = await fetch("https://www.dygiko.com/api/send-followup", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: "dygiko-ext-7a2c5e91", email, trade }),
-  });
-  return res.json();
-}
 
-async function sendBatch(items) {
-  const res = await fetch("https://www.dygiko.com/api/send-followup-batch", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: "dygiko-ext-7a2c5e91", items }),
-  });
-  return res.json();
-}
 
 async function queueBatch(items) {
   const res = await fetch("https://www.dygiko.com/api/schedule-followup", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: "dygiko-ext-7a2c5e91", items }),
+    body: JSON.stringify({ token: "kojo-ext-9f3b7c21", items }),
   });
   return res.json();
 }
@@ -120,18 +109,6 @@ function internalLinks(html, siteUrl) {
   return scored.map((s) => s.url);
 }
 
-async function findEmails(site) {
-  const emails = new Set();
-  const home = await fetchText(site);
-  if (home) extractEmails(home, emails);
-  const pages = internalLinks(home, site).slice(0, 14);
-  for (const u of pages) {
-    if (emails.size >= 15) break;
-    const html = await fetchText(u);
-    if (html) extractEmails(html, emails);
-  }
-  return [...emails].filter((e) => !EMAIL_JUNK.test(e) && e.length <= 60).slice(0, 8);
-}
 
 // Reusable pop-out preview window. The extension window API reliably opens a
 // small popup WINDOW (not a tab, regardless of Chrome's new-tab settings) and
@@ -158,12 +135,6 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       .catch((e) => sendResponse({ ok: false, error: String(e) }));
     return true;
   }
-  if (msg && msg.type === "findEmails") {
-    findEmails(msg.site)
-      .then((emails) => sendResponse({ ok: true, emails }))
-      .catch((e) => sendResponse({ ok: false, error: String(e) }));
-    return true;
-  }
   if (msg && msg.type === "getContacted") {
     getContacted(msg.phones)
       .then((r) => sendResponse(r))
@@ -181,18 +152,6 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       .then((r) => sendResponse({ ok: true, ...r }))
       .catch((e) => sendResponse({ ok: false, error: String(e) }));
     return true; // keep the channel open for async sendResponse
-  }
-  if (msg && msg.type === "sendFollowup") {
-    sendFollowup(msg.email, msg.trade)
-      .then((r) => sendResponse(r))
-      .catch((e) => sendResponse({ ok: false, error: String(e) }));
-    return true;
-  }
-  if (msg && msg.type === "sendBatch") {
-    sendBatch(msg.items)
-      .then((r) => sendResponse(r))
-      .catch((e) => sendResponse({ ok: false, error: String(e) }));
-    return true;
   }
   if (msg && msg.type === "queueBatch") {
     queueBatch(msg.items)
