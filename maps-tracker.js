@@ -157,6 +157,78 @@
     return s;
   }
 
+  /** Tel link styled like the status buttons — one tap to dial. */
+  function callButton(place) {
+    const a = document.createElement("a");
+    a.href = "tel:" + place.phone.replace(/\s+/g, "");
+    a.textContent = "\u260E Call";
+    a.style.cssText =
+      "padding:7px 12px;border-radius:8px;border:1px solid #1f3a3466;background:#1f3a3414;" +
+      "color:#1f3a34;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;" +
+      "text-decoration:none;display:inline-block;";
+    a.addEventListener("click", (e) => e.stopPropagation());
+    return a;
+  }
+
+  /**
+   * Inline date + time picker for a booked demo. Replaces window.prompt,
+   * which blocked the page and accepted any old string. Defaults to tomorrow
+   * at 10:00 because that is nearly always what gets booked.
+   */
+  function bookingPicker(place, onConfirm, onCancel) {
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;width:100%;";
+
+    const d = new Date(Date.now() + 864e5);
+    const pad = (n) => String(n).padStart(2, "0");
+
+    const date = document.createElement("input");
+    date.type = "date";
+    date.value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    date.min = new Date().toISOString().slice(0, 10);
+
+    const time = document.createElement("input");
+    time.type = "time";
+    time.value = "10:00";
+    time.step = 900; // quarter-hour steps
+
+    for (const el of [date, time]) {
+      el.style.cssText =
+        "padding:6px 9px;border-radius:8px;border:1px solid #d6e0f0;background:#fff;" +
+        "color:#0b1b3b;font-size:12px;font-family:inherit;outline:none;";
+      el.addEventListener("keydown", (e) => e.stopPropagation());
+    }
+
+    const ok = document.createElement("button");
+    ok.type = "button";
+    ok.textContent = "Confirm";
+    ok.style.cssText =
+      "padding:7px 13px;border-radius:8px;border:none;background:#22c55e;color:#fff;" +
+      "font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;";
+
+    const no = document.createElement("button");
+    no.type = "button";
+    no.textContent = "Cancel";
+    no.style.cssText =
+      "padding:7px 11px;border-radius:8px;border:1px solid #d6e0f0;background:transparent;" +
+      "color:#7c89a3;font-size:12px;cursor:pointer;font-family:inherit;";
+
+    ok.addEventListener("click", async () => {
+      if (!date.value) { date.style.borderColor = "#ef4444"; return; }
+      ok.textContent = "Saving\u2026";
+      ok.disabled = true;
+      await onConfirm(`${date.value}T${time.value || "10:00"}`);
+    });
+    no.addEventListener("click", onCancel);
+
+    const label = document.createElement("span");
+    label.textContent = "Demo:";
+    label.style.cssText = "font-size:12px;font-weight:600;color:#0b1b3b;";
+
+    wrap.append(label, date, time, ok, no);
+    return wrap;
+  }
+
   function actionButton(label, colour, onClick) {
     const b = document.createElement("button");
     b.type = "button";
@@ -242,30 +314,59 @@
       }
     }
 
+    const commit = async (status, extra, fail) => {
+      const res = await send(place, status, extra);
+      if (res && res.ok) {
+        // A booked demo should exist as a lead in the CRM, not only as a
+        // status on the shared registry.
+        if (status === "booked") {
+          chrome.runtime.sendMessage({
+            type: "addLead",
+            lead: {
+              businessName: place.name,
+              phone: place.phone,
+              address: place.address,
+              bookingDateTime: extra.bookingDateTime || "",
+              notes: "Demo booked from Google Maps",
+            },
+          });
+        }
+        cache.set(place.key, { ...(cache.get(place.key) || {}), status, brand: BRAND, ...extra });
+        bar.remove();
+        render();
+      } else if (fail) {
+        fail();
+      }
+    };
+
     const mark = (status, label) =>
       actionButton(label, STATUS_COLOUR[status], async (btn) => {
         const original = btn.textContent;
-        btn.textContent = "…";
-        let extra = {};
+
         if (status === "booked") {
-          const when = window.prompt("Demo date and time (e.g. 2026-08-27 14:30)");
-          if (!when) { btn.textContent = original; return; }
-          extra.bookingDateTime = when.trim().replace(" ", "T");
+          // Swap the button row for the picker, in place. Cancel puts it back.
+          const prev = [...bar.childNodes];
+          bar.replaceChildren(
+            bookingPicker(
+              place,
+              (iso) => commit("booked", { bookingDateTime: iso }),
+              () => bar.replaceChildren(...prev)
+            )
+          );
+          return;
         }
-        const res = await send(place, status, extra);
-        if (res && res.ok) {
-          cache.set(place.key, { status, brand: BRAND, ...extra });
-          bar.remove();
-          render();
-        } else {
+
+        btn.textContent = "…";
+        await commit(status, {}, () => {
           btn.textContent = "Failed";
           setTimeout(() => { btn.textContent = original; }, 1500);
-        }
+        });
       });
 
     // No "Called" button on purpose — a dial with no answer isn't contact,
     // and marking it as such would make you skip a business you never spoke
     // to. Status only moves once someone actually responds.
+    bar.appendChild(callButton(place));
     bar.appendChild(mark("not_interested", "✕ Not interested"));
     bar.appendChild(mark("booked", "📅 Demo booked"));
     bar.appendChild(noteField(place, known));
