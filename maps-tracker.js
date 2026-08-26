@@ -284,6 +284,59 @@
       el.addEventListener("keydown", (e) => e.stopPropagation());
     }
 
+    /**
+     * Opens Outlook's calendar compose with the slot, subject and business
+     * details already filled in, using whichever Microsoft account is signed
+     * into the browser.
+     *
+     * The deeplink cannot tick the "Teams meeting" toggle — only the Graph API
+     * can do that, and it would need an Azure app registration. So this gets
+     * everything filled in and leaves two clicks: toggle Teams, then Send.
+     */
+    const openOutlook = (iso) => {
+      const start = new Date(iso);
+      const end = new Date(start.getTime() + 30 * 60000); // 30-minute consultation
+      const local = (d) =>
+        `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
+        `T${pad(d.getHours())}:${pad(d.getMinutes())}:00`;
+
+      const body = [
+        `Consultation call with ${place.name}.`,
+        place.phone ? `Phone: ${place.phone}` : "",
+        place.address ? `Address: ${place.address}` : "",
+        "",
+        "Booked via the Dygiko call tracker.",
+      ].filter(Boolean).join("\n");
+
+      const qs = new URLSearchParams({
+        path: "/calendar/action/compose",
+        rru: "addevent",
+        subject: `Consultation — ${place.name}`,
+        startdt: local(start),
+        enddt: local(end),
+        body,
+        location: place.address || "",
+        allday: "false",
+      });
+      window.open(`https://outlook.office.com/calendar/deeplink/compose?${qs}`, "_blank", "noopener");
+    };
+
+    const teams = document.createElement("button");
+    teams.type = "button";
+    teams.textContent = "Confirm + Teams";
+    teams.title = "Save the booking and open Outlook with it pre-filled";
+    teams.style.cssText =
+      "padding:7px 13px;border-radius:8px;border:none;background:#4b53bc;color:#fff;" +
+      "font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;";
+    teams.addEventListener("click", async () => {
+      if (!date.value) { date.style.borderColor = "#ef4444"; return; }
+      const iso = `${date.value}T${time.value || "10:00"}`;
+      teams.textContent = "Saving\u2026";
+      teams.disabled = true;
+      openOutlook(iso);
+      await onConfirm(iso);
+    });
+
     const ok = document.createElement("button");
     ok.type = "button";
     ok.textContent = "Confirm";
@@ -310,7 +363,7 @@
     label.textContent = "Demo:";
     label.style.cssText = "font-size:12px;font-weight:600;color:#0b1b3b;";
 
-    wrap.append(label, date, time, ok, no);
+    wrap.append(label, date, time, ok, teams, no);
     return wrap;
   }
 
