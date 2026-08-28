@@ -31,6 +31,78 @@
     client: "#a855f7",
   };
 
+  // Reloading or updating the extension tears the bridge out from under any
+  // content script already running on an open page. The script keeps going,
+  // but `chrome.runtime` becomes undefined and every call throws
+  // "Cannot read properties of undefined (reading 'sendMessage')" — once per
+  // panel change, forever, because the MutationObserver keeps firing.
+  //
+  // There is no way to reconnect from here: the page has to be reloaded. So
+  // detect it, say so plainly, and stop trying.
+  let DEAD = false;
+  let observer = null;
+  let timer = null;
+
+  function alive() {
+    try {
+      return !DEAD && typeof chrome !== "undefined" && !!chrome.runtime && !!chrome.runtime.id;
+    } catch {
+      return false; // accessing chrome.runtime.id can itself throw once orphaned
+    }
+  }
+
+  function die() {
+    if (DEAD) return;
+    DEAD = true;
+    try { if (observer) observer.disconnect(); } catch {}
+    clearTimeout(timer);
+    showReloadBar();
+  }
+
+  /** sendMessage that resolves null instead of throwing when orphaned. */
+  function msg(payload) {
+    return new Promise((resolve) => {
+      if (!alive()) { die(); resolve(null); return; }
+      try {
+        chrome.runtime.sendMessage(payload, (res) => {
+          // lastError must be read or Chrome logs it as an uncaught error.
+          if (chrome.runtime.lastError) { die(); resolve(null); return; }
+          resolve(res);
+        });
+      } catch {
+        die();
+        resolve(null);
+      }
+    });
+  }
+
+  /** Replaces the toolbar with a plain instruction when the context is gone. */
+  function showReloadBar() {
+    const stale = document.querySelector(".dygiko-tracker");
+    if (stale) stale.remove();
+    const col = panelRect();
+    const bar = document.createElement("div");
+    bar.className = "dygiko-tracker dygiko-tracker-dead";
+    bar.style.cssText =
+      `position:fixed;left:${col.left}px;bottom:14px;width:${col.width}px;` +
+      "display:flex;gap:10px;align-items:center;padding:11px 13px;" +
+      "background:#fffbeb;border:1px solid #fcd34d;border-radius:12px;" +
+      "box-shadow:0 6px 20px rgba(11,27,59,0.16);font-family:Roboto,Arial,sans-serif;" +
+      "box-sizing:border-box;z-index:2147483000;font-size:13px;color:#92400e;";
+    const text = document.createElement("span");
+    text.style.cssText = "flex:1;line-height:1.4;";
+    text.textContent = "Extension was reloaded — refresh this page to reconnect.";
+    const btn = document.createElement("button");
+    btn.textContent = "Refresh";
+    btn.style.cssText =
+      "border:none;border-radius:8px;padding:7px 13px;cursor:pointer;" +
+      "background:#92400e;color:#fff;font-size:12px;font-weight:600;";
+    btn.addEventListener("click", () => location.reload());
+    bar.appendChild(text);
+    bar.appendChild(btn);
+    document.body.appendChild(bar);
+  }
+
   const normalize = (raw) => {
     let d = String(raw || "").replace(/\D/g, "");
     if (!d) return "";
@@ -42,9 +114,10 @@
   const cache = new Map(); // normalized phone -> record
 
   // Identity comes from whoever is signed into the CRM — crm-identity.js
-  // stores it when you open kojobuilds.com/crm. No prompting: the extension
+  // stores it when you open dygiko.com/crm. No prompting: the extension
   // has no business asking for a name the CRM already knows.
   let ME = "";
+  let ME_UID = "";
 
   // A record is only valid if crm-identity.js wrote it (source "crm") and it
   // is recent. That rules out a name typed into the old prompt, and means an
@@ -57,22 +130,41 @@
     return rec.name;
   }
 
+  // The CRM account id that goes with ME, so a captured lead is owned by the
+  // same account the CRM knows rather than only carrying a display name.
+  function uidFrom(rec) {
+    return nameFrom(rec) && rec.uid ? rec.uid : "";
+  }
+
   function whoAmI() {
     return new Promise((resolve) => {
-      chrome.storage.local.get(["dygikoCaller"], (r) => {
-        ME = nameFrom(r && r.dygikoCaller);
-        resolve(ME);
-      });
+      if (!alive()) { die(); resolve(""); return; }
+      try {
+        chrome.storage.local.get(["dygikoCaller"], (r) => {
+          if (chrome.runtime.lastError) { die(); resolve(""); return; }
+          ME = nameFrom(r && r.dygikoCaller);
+          ME_UID = uidFrom(r && r.dygikoCaller);
+          resolve(ME);
+        });
+      } catch {
+        die();
+        resolve("");
+      }
     });
   }
 
   // Pick up a sign-in or sign-out that happens in another tab while Maps is open.
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== "local" || !changes.dygikoCaller) return;
-    ME = nameFrom(changes.dygikoCaller.newValue);
-    const bar = document.querySelector(".dygiko-tracker");
-    if (bar) { bar.remove(); render(); }
-  });
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local" || !changes.dygikoCaller) return;
+      ME = nameFrom(changes.dygikoCaller.newValue);
+      ME_UID = uidFrom(changes.dygikoCaller.newValue);
+      const bar = document.querySelector(".dygiko-tracker");
+      if (bar) { bar.remove(); render(); }
+    });
+  } catch {
+    // Orphaned before we even got started — the reload bar covers it.
+  }
 
 
   /**
@@ -124,22 +216,17 @@
   }
 
   function send(place, status, extra = {}) {
-    return new Promise((resolve) => {
-      chrome.runtime.sendMessage(
-        {
-          type: "setContacted",
-          payload: {
-            phone: place.phone,
-            businessName: place.name,
-            // null means "leave the status alone" — used when saving a note.
-            ...(status ? { status } : {}),
-            brand: BRAND,
-            by: ME,
-            ...extra,
-          },
-        },
-        (res) => resolve(res)
-      );
+    return msg({
+      type: "setContacted",
+      payload: {
+        phone: place.phone,
+        businessName: place.name,
+        // null means "leave the status alone" — used when saving a note.
+        ...(status ? { status } : {}),
+        brand: BRAND,
+        by: ME,
+        ...extra,
+      },
     });
   }
 
@@ -160,7 +247,7 @@
       "width:100%;box-sizing:border-box;padding:7px 10px;border-radius:8px;" +
       "border:1px solid #d6e0f0;background:#fbfcfe;color:#0b1b3b;font-size:12px;" +
       "font-family:inherit;outline:none;";
-    input.addEventListener("focus", () => { input.style.borderColor = "#7aa800"; });
+    input.addEventListener("focus", () => { input.style.borderColor = ACCENT; });
 
     let saved = input.value;
     const save = async () => {
@@ -201,7 +288,7 @@
    */
   function scriptPanel(place, onClose) {
     const trade = (place.category || "businesses like yours").toLowerCase();
-    const name = ME || "Sam";
+    const name = ME || "Eden";
     const text =
       `Hi, how are you today? My name is ${name}. I build apps for ${trade} ` +
       `to help them streamline their business — we also do websites and social ` +
@@ -401,6 +488,7 @@
   }
 
   async function render() {
+    if (DEAD) return;
     const place = readPanel();
     // Panel closed (back to the results list) — clear the overlay so it can't
     // sit there showing a business you've navigated away from.
@@ -506,12 +594,7 @@
       bar.appendChild(
         actionButton("\u21ba Undo", "#7c89a3", async (btn) => {
           btn.textContent = "\u2026";
-          const res = await new Promise((resolve) =>
-            chrome.runtime.sendMessage(
-              { type: "clearContacted", phone: place.phone, by: ME },
-              resolve
-            )
-          );
+          const res = await msg({ type: "clearContacted", phone: place.phone, by: ME });
           if (res && res.ok) {
             cache.delete(place.key);
             bar.remove();
@@ -551,7 +634,7 @@
         // A booked demo should exist as a lead in the CRM, not only as a
         // status on the shared registry.
         if (status === "booked") {
-          chrome.runtime.sendMessage({
+          msg({
             type: "addLead",
             lead: {
               businessName: place.name,
@@ -559,6 +642,10 @@
               address: place.address,
               bookingDateTime: extra.bookingDateTime || "",
               notes: "Demo booked from Google Maps",
+              // Attribute the lead to whoever is signed into the CRM on this
+              // device, so it lands under their name and not nobody's.
+              ownerUid: ME_UID,
+              ownerName: ME,
             },
           });
         }
@@ -617,9 +704,8 @@
     const place = readPanel();
     if (!place || !place.key) { render(); return; }
     if (!cache.has(place.key)) {
-      const res = await new Promise((resolve) =>
-        chrome.runtime.sendMessage({ type: "getContacted", phones: [place.key] }, resolve)
-      );
+      const res = await msg({ type: "getContacted", phones: [place.key] });
+      if (DEAD) return; // orphaned mid-lookup; the reload bar is already up
       const rec = res && res.contacts ? res.contacts[place.key] : null;
       cache.set(place.key, rec || {});
     }
@@ -628,8 +714,8 @@
 
   // Maps is a single-page app — the panel swaps without a navigation, so watch
   // the DOM rather than the URL. Debounced: Maps mutates constantly.
-  let timer = null;
-  const observer = new MutationObserver(() => {
+  observer = new MutationObserver(() => {
+    if (DEAD) return;
     clearTimeout(timer);
     timer = setTimeout(refresh, 450);
   });

@@ -13,32 +13,55 @@
   const KEY = "dygikoCaller";
   const SOURCE = "crm";
 
-  function store(name) {
+  // Reloading the extension orphans this script on any CRM tab already open:
+  // chrome.storage goes undefined and every call throws. Nothing to recover
+  // here — just stop quietly; the Maps side shows the "refresh" prompt.
+  let dead = false;
+  const alive = () => {
+    try {
+      return !dead && typeof chrome !== "undefined" && !!chrome.runtime && !!chrome.runtime.id;
+    } catch {
+      return false;
+    }
+  };
+
+  function store(name, uid) {
+    if (!alive()) { dead = true; return; }
+    try {
     chrome.storage.local.get([KEY], (r) => {
+      if (chrome.runtime.lastError) { dead = true; return; }
       const cur = r && r[KEY];
-      if (cur && cur.name === name && cur.source === SOURCE) return; // unchanged
+      // uid is compared too — the same person can't change, but a different
+      // account signing in on this device must overwrite the stored identity.
+      if (cur && cur.name === name && cur.uid === uid && cur.source === SOURCE) return;
       chrome.storage.local.set(
-        { [KEY]: { name, source: SOURCE, at: Date.now() } },
+        { [KEY]: { name, uid, source: SOURCE, at: Date.now() } },
         () => console.log("[Dygiko] call tracker signed in as:", name)
       );
     });
+    } catch { dead = true; }
   }
 
   function clear() {
-    chrome.storage.local.get([KEY], (r) => {
-      if (!r || !r[KEY]) return;
-      chrome.storage.local.remove(KEY, () =>
-        console.log("[Dygiko] call tracker signed out")
-      );
-    });
+    if (!alive()) { dead = true; return; }
+    try {
+      chrome.storage.local.get([KEY], (r) => {
+        if (chrome.runtime.lastError) { dead = true; return; }
+        if (!r || !r[KEY]) return;
+        chrome.storage.local.remove(KEY, () =>
+          console.log("[Dygiko] call tracker signed out")
+        );
+      });
+    } catch { dead = true; }
   }
 
   let settled = false;
   function check() {
     const name = (document.documentElement.dataset.crmUser || "").trim();
+    const uid = (document.documentElement.dataset.crmUid || "").trim();
     if (name) {
       settled = true;
-      store(name);
+      store(name, uid);
     } else if (settled) {
       // Was signed in on this page and now isn't — a sign-out.
       clear();
