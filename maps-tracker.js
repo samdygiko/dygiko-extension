@@ -88,7 +88,7 @@
     const bar = document.createElement("div");
     bar.className = "dygiko-tracker dygiko-tracker-dead";
     bar.style.cssText =
-      `position:fixed;left:${col.left}px;bottom:14px;width:${col.width}px;` +
+      `position:fixed;left:${col.left}px;top:${panelTop()}px;width:${col.width}px;` +
       "display:flex;gap:10px;align-items:center;padding:11px 13px;" +
       "background:#fffbeb;border:1px solid #fcd34d;border-radius:12px;" +
       "box-shadow:0 6px 20px rgba(11,27,59,0.16);font-family:Roboto,Arial,sans-serif;" +
@@ -183,6 +183,25 @@
     const pad = 24;
     const w = Math.max(360, Math.round(box.width + pad * 2));
     return { left: Math.max(8, Math.round(box.left - pad)), width: w };
+  }
+
+  /**
+   * Where to pin the toolbar vertically: just below Google's search box, at the
+   * top of the panel column.
+   *
+   * It used to sit at the bottom of the column, which kept it clear of Google's
+   * chrome but put it where the hand isn't — the panel is read top-down, so the
+   * buttons were a trip to the bottom of the screen every time. Measured off
+   * the real search box rather than hardcoded, because Maps moves it with the
+   * window size.
+   */
+  function panelTop() {
+    const search =
+      document.querySelector("#searchboxinput") ||
+      document.querySelector("form[role='search'] input");
+    const box = search && search.getBoundingClientRect();
+    if (!box || box.bottom < 10) return 96;
+    return Math.round(box.bottom + 12);
   }
 
   /** Pull name / phone / address out of the open place panel. */
@@ -597,7 +616,7 @@
     // overhangs onto the map.
     const col = panelRect();
     bar.style.cssText =
-      `position:fixed;left:${col.left}px;bottom:14px;width:${col.width}px;` +
+      `position:fixed;left:${col.left}px;top:${panelTop()}px;width:${col.width}px;` +
       "display:flex;gap:7px;align-items:center;flex-wrap:wrap;padding:10px 12px;" +
       "background:#ffffff;border:1px solid #d6e0f0;border-radius:12px;" +
       "box-shadow:0 6px 20px rgba(11,27,59,0.16);font-family:Roboto,Arial,sans-serif;" +
