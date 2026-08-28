@@ -416,7 +416,7 @@
       const qs = new URLSearchParams({
         path: "/calendar/action/compose",
         rru: "addevent",
-        subject: `Consultation — ${place.name}`,
+        subject: `Dygiko \u2014 consultation call with ${place.name}`,
         startdt: local(start),
         enddt: local(end),
         body,
@@ -433,7 +433,9 @@
     const teams = document.createElement("button");
     teams.type = "button";
     teams.textContent = "Confirm + Teams";
-    teams.title = "Save the booking and open Outlook with it pre-filled";
+    teams.title =
+      "Save the booking and open Outlook with it pre-filled \u2014 " +
+      "tick \u201cTeams meeting\u201d and hit Send";
     teams.style.cssText =
       "padding:7px 13px;border-radius:8px;border:none;background:#4b53bc;color:#fff;" +
       "font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;";
