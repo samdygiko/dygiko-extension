@@ -390,15 +390,18 @@
     }
 
     /**
-     * Opens Outlook's calendar compose with the slot, subject and business
+     * Opens the Teams "New meeting" form with the slot, subject and business
      * details already filled in, using whichever Microsoft account is signed
      * into the browser.
      *
-     * The deeplink cannot tick the "Teams meeting" toggle — only the Graph API
-     * can do that, and it would need an Azure app registration. So this gets
-     * everything filled in and leaves two clicks: toggle Teams, then Send.
+     * This deliberately targets Teams rather than an Outlook calendar compose:
+     * a meeting scheduled in Teams gets its join link automatically, whereas
+     * the Outlook deeplink has no parameter for the "Teams meeting" toggle
+     * (only the Graph API can set that) and left it to be ticked by hand.
+     *
+     * Everything is pre-filled, so the only step left is Send.
      */
-    const openOutlook = (iso) => {
+    const openTeams = (iso) => {
       const start = new Date(iso);
       const end = new Date(start.getTime() + 30 * 60000); // 30-minute consultation
       const local = (d) =>
@@ -413,29 +416,31 @@
         "Booked via the Dygiko call tracker.",
       ].filter(Boolean).join("\n");
 
+      // Teams wants ISO 8601 with the UTC offset, not a bare local time.
+      const offset = (d) => {
+        const mins = -d.getTimezoneOffset();
+        const sign = mins >= 0 ? "+" : "-";
+        const abs = Math.abs(mins);
+        return `${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+      };
+      const stamp = (d) => `${local(d)}${offset(d)}`;
+
       const qs = new URLSearchParams({
-        path: "/calendar/action/compose",
-        rru: "addevent",
         subject: `Dygiko \u2014 consultation call with ${place.name}`,
-        startdt: local(start),
-        enddt: local(end),
-        body,
-        location: place.address || "",
-        allday: "false",
+        startTime: stamp(start),
+        endTime: stamp(end),
+        content: body,
       });
-      // outlook.live.com is the PERSONAL Microsoft account endpoint.
-      // outlook.office.com is work/school (Entra ID) only and rejects personal
-      // accounts with AADSTS500200. the Dygiko account is currently a personal
-      // account; switch this host if it ever moves to Microsoft 365 Business.
-      window.open(`https://outlook.live.com/calendar/0/deeplink/compose?${qs}`, "_blank", "noopener");
+      // Teams' own scheduling form rather than an Outlook calendar compose.
+      // A meeting created here IS a Teams meeting, so the join link is
+      // generated automatically — no toggle to remember, just Send.
+      window.open(`https://teams.microsoft.com/l/meeting/new?${qs}`, "_blank", "noopener");
     };
 
     const teams = document.createElement("button");
     teams.type = "button";
     teams.textContent = "Confirm + Teams";
-    teams.title =
-      "Save the booking and open Outlook with it pre-filled \u2014 " +
-      "tick \u201cTeams meeting\u201d and hit Send";
+    teams.title = "Save the booking and open Teams with the meeting pre-filled";
     teams.style.cssText =
       "padding:7px 13px;border-radius:8px;border:none;background:#4b53bc;color:#fff;" +
       "font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;";
@@ -444,7 +449,7 @@
       const iso = `${date.value}T${time.value || "10:00"}`;
       teams.textContent = "Saving\u2026";
       teams.disabled = true;
-      openOutlook(iso);
+      openTeams(iso);
       await onConfirm(iso);
     });
 
