@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Dygiko \u2014 Call Tracker",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Track who you've called on Google Maps. Mark not interested, add a note, or book a demo into your Dygiko CRM.",
   "permissions": [
     "storage"

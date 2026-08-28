@@ -13,6 +13,10 @@
 
 (() => {
   const BRAND = "dygiko";
+  const SITE = "https://www.dygiko.com";
+  // Deposit taken to hold a consultation slot, credited against their first
+  // invoice. A booking that costs nothing is a booking that gets forgotten.
+  const DEPOSIT = 25;
   const ACCENT = "#b0ff00";
   const ACCENT_TEXT = "#080808";
 
@@ -472,6 +476,74 @@
     return wrap;
   }
 
+  /**
+   * Shown once a demo is booked: the £25 deposit link, ready to text.
+   *
+   * The link is a plain checkout URL rather than anything generated per
+   * prospect — no order exists until they actually pay, so there is nothing
+   * to clean up if they never do.
+   */
+  function depositPanel(place, iso, onDone) {
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "display:flex;gap:7px;align-items:center;flex-wrap:wrap;width:100%;";
+
+    const link = `${SITE}/checkout?deposit=${DEPOSIT}`;
+    const when = iso
+      ? new Date(iso).toLocaleString("en-GB", {
+          weekday: "short", day: "numeric", month: "short",
+          hour: "2-digit", minute: "2-digit",
+        })
+      : "";
+    const body =
+      `Hi${place.name ? " " + place.name : ""}, thanks for your time — ` +
+      `your consultation is booked${when ? " for " + when : ""}. ` +
+      `Here's the \u00a3${DEPOSIT} deposit to hold the slot, which comes straight off ` +
+      `your first invoice: ${link}`;
+
+    const label = document.createElement("span");
+    label.textContent = `\u00a3${DEPOSIT} deposit:`;
+    label.style.cssText = "font-size:12px;font-weight:600;color:#0b1b3b;";
+
+    const text = document.createElement("button");
+    text.type = "button";
+    text.textContent = "\u2709 Text link";
+    text.style.cssText =
+      "padding:7px 13px;border-radius:8px;border:none;background:#22c55e;color:#fff;" +
+      "font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;";
+    text.addEventListener("click", () => {
+      // sms: with a body is what opens Messages with the text already written.
+      const to = (place.phone || "").replace(/\s/g, "");
+      window.open(`sms:${to}${to ? "&" : "?"}body=${encodeURIComponent(body)}`, "_blank");
+    });
+
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.textContent = "Copy link";
+    copy.style.cssText =
+      "padding:7px 11px;border-radius:8px;border:1px solid #d6e0f0;background:transparent;" +
+      "color:#44516b;font-size:12px;cursor:pointer;font-family:inherit;";
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(link);
+        copy.textContent = "Copied";
+      } catch {
+        copy.textContent = "Copy failed";
+      }
+      setTimeout(() => { copy.textContent = "Copy link"; }, 1500);
+    });
+
+    const skip = document.createElement("button");
+    skip.type = "button";
+    skip.textContent = "Skip";
+    skip.style.cssText =
+      "padding:7px 11px;border-radius:8px;border:none;background:transparent;" +
+      "color:#7c89a3;font-size:12px;cursor:pointer;font-family:inherit;";
+    skip.addEventListener("click", onDone);
+
+    wrap.append(label, text, copy, skip);
+    return wrap;
+  }
+
   function actionButton(label, colour, onClick) {
     const b = document.createElement("button");
     b.type = "button";
@@ -650,6 +722,14 @@
           });
         }
         cache.set(place.key, { ...(cache.get(place.key) || {}), status, brand: BRAND, ...extra });
+        if (status === "booked") {
+          // Keep the bar up one more beat to offer the deposit link — the
+          // moment right after booking is the only time they're expecting it.
+          bar.replaceChildren(
+            depositPanel(place, extra.bookingDateTime || "", () => { bar.remove(); render(); })
+          );
+          return;
+        }
         bar.remove();
         render();
       } else if (fail) {
