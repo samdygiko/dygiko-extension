@@ -45,7 +45,30 @@
 
   const bodyField = () =>
     document.querySelector('[contenteditable="true"][aria-label*="details" i]') ||
+    document.querySelector('[contenteditable="true"][data-tid*="body" i]') ||
     document.querySelector('[role="textbox"][contenteditable="true"]');
+
+  /**
+   * Type into the rich-text details editor.
+   *
+   * execCommand("insertText") only works when there is a caret inside the
+   * element — focus() alone leaves the selection wherever it was, so the text
+   * went nowhere. Placing an explicit collapsed range first fixes it.
+   */
+  function insertInto(el, text) {
+    el.focus();
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    if (!document.execCommand("insertText", false, text)) {
+      // Fall back for builds where execCommand is a no-op.
+      el.textContent = text;
+      el.dispatchEvent(new InputEvent("input", { bubbles: true, data: text }));
+    }
+  }
 
   function fill(meeting) {
     const title = titleField();
@@ -59,10 +82,10 @@
 
     const body = bodyField();
     if (body && meeting.details && !body.textContent.trim()) {
-      body.focus();
-      // A rich-text editor, not an input — insertText goes through its own
-      // handling rather than being wiped on the next keystroke.
-      document.execCommand("insertText", false, meeting.details);
+      insertInto(body, meeting.details);
+      // Put the cursor back on the title so the next thing typed is the title,
+      // not the notes.
+      title.focus();
     }
     return true;
   }
