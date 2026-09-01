@@ -447,13 +447,12 @@
    * greeting. Sends from the Dygiko Zoho account via the CRM's Zoho account so it
    * lands in Sent like anything else.
    */
-  function emailPanel(place, known, onClose, kind = "postcall") {
-    const deposit = kind === "deposit";
+  function emailPanel(place, known, onClose) {
     const wrap = document.createElement("div");
     wrap.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;width:100%;";
 
     const label = document.createElement("span");
-    label.textContent = deposit ? `\u00a3${DEPOSIT} link:` : "Email:";
+    label.textContent = "Email:";
     label.style.cssText = "font-size:12px;font-weight:600;color:#0b1b3b;line-height:1.4;";
 
     const field = (placeholder, width, type = "text") => {
@@ -496,7 +495,7 @@
       }
       sendBtn.textContent = "Sending\u2026";
       sendBtn.disabled = true;
-      const res = await msg({ type: "sendPostCall", to, name: who.value.trim(), kind });
+      const res = await msg({ type: "sendPostCall", to, name: who.value.trim(), kind: "postcall" });
       if (res && res.ok) {
         sendBtn.textContent = "Sent \u2713";
         sendBtn.style.background = "#22c55e";
@@ -505,9 +504,7 @@
         // Record it against the business. Appended rather than replacing, so
         // a note already typed there survives — and no status is sent, so
         // emailing someone doesn't mark them contacted.
-        const line = deposit
-          ? `Sent the \u00a3${DEPOSIT} deposit link to ${to}`
-          : `Sent an email to ${to}`;
+        const line = `Sent an email to ${to}`;
         const prevNote = (known && known.notes) || "";
         const note = prevNote.includes(line)
           ? prevNote
@@ -564,10 +561,22 @@
     time.value = "10:00";
     time.step = 900; // quarter-hour steps
 
-    for (const el of [date, time]) {
-      el.style.cssText =
+    // Deposit fields, on the same panel. Optional — leave the address blank
+    // and it just books, which is the old Skip behaviour without a second step.
+    const depTo = document.createElement("input");
+    depTo.type = "email";
+    depTo.placeholder = `their@email.com \u2014 \u00a3${DEPOSIT} link`;
+    depTo.style.flex = "1 1 170px";
+
+    const depName = document.createElement("input");
+    depName.type = "text";
+    depName.placeholder = "Their name";
+    depName.style.flex = "0 1 110px";
+
+    for (const el of [date, time, depTo, depName]) {
+      el.style.cssText +=
         "padding:6px 9px;border-radius:8px;border:1px solid #d6e0f0;background:#fff;" +
-        "color:#0b1b3b;font-size:12px;font-family:inherit;outline:none;";
+        "color:#0b1b3b;font-size:12px;font-family:inherit;outline:none;min-width:0;";
       el.addEventListener("keydown", (e) => e.stopPropagation());
     }
 
@@ -649,7 +658,7 @@
       teams.textContent = "Saving\u2026";
       teams.disabled = true;
       openTeams(iso);
-      await onConfirm(iso);
+      await onConfirm(iso, depTo.value.trim(), depName.value.trim());
     });
 
     const ok = document.createElement("button");
@@ -670,7 +679,7 @@
       if (!date.value) { date.style.borderColor = "#ef4444"; return; }
       ok.textContent = "Saving\u2026";
       ok.disabled = true;
-      await onConfirm(`${date.value}T${time.value || "10:00"}`);
+      await onConfirm(`${date.value}T${time.value || "10:00"}`, depTo.value.trim(), depName.value.trim());
     });
     no.addEventListener("click", onCancel);
 
@@ -678,37 +687,10 @@
     label.textContent = "Demo:";
     label.style.cssText = "font-size:12px;font-weight:600;color:#0b1b3b;";
 
-    wrap.append(label, date, time, ok, teams, no);
+    wrap.append(label, date, time, depTo, depName, ok, teams, no);
     return wrap;
   }
 
-  /**
-   * Shown once a demo is booked: the deposit link, emailed.
-   *
-   * It used to offer a text or a copied link. Texting is dead on a landline
-   * and silently so, and a pasted link loses the context — an email carries
-   * the explanation and the signature, and works for every number.
-   */
-  function depositPanel(place, onDone) {
-    const wrap = document.createElement("div");
-    wrap.style.cssText = "display:flex;gap:7px;align-items:center;flex-wrap:wrap;width:100%;";
-
-    const form = emailPanel(place, cache.get(place.key), onDone, "deposit");
-    form.style.width = "auto";
-    form.style.flex = "1 1 auto";
-
-    const skip = document.createElement("button");
-    skip.type = "button";
-    skip.textContent = "Skip";
-    skip.title = "Book it without asking for the deposit";
-    skip.style.cssText =
-      "padding:7px 11px;border-radius:8px;border:none;background:transparent;" +
-      "color:#7c89a3;font-size:12px;cursor:pointer;font-family:inherit;";
-    skip.addEventListener("click", onDone);
-
-    wrap.append(form, skip);
-    return wrap;
-  }
 
   function actionButton(label, colour, onClick) {
     const b = document.createElement("button");
@@ -911,14 +893,6 @@
           });
         }
         cache.set(place.key, { ...(cache.get(place.key) || {}), status, brand: BRAND, ...extra });
-        if (status === "booked") {
-          // Keep the bar up one more beat to offer the deposit link — the
-          // moment right after booking is the only time they're expecting it.
-          bar.replaceChildren(
-            depositPanel(place, () => { bar.remove(); render(); })
-          );
-          return;
-        }
         bar.remove();
         render();
       } else if (fail) {
@@ -936,7 +910,18 @@
           bar.replaceChildren(
             bookingPicker(
               place,
-              (iso) => commit("booked", { bookingDateTime: iso }),
+              async (iso, depTo, depName) => {
+                const extra = { bookingDateTime: iso };
+                // Sending the link is part of booking now, not a follow-up
+                // step, so record it in the same write.
+                if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(depTo || "")) {
+                  msg({ type: "sendPostCall", to: depTo, name: depName, kind: "deposit" });
+                  const line = `Sent the \u00a3${DEPOSIT} deposit link to ${depTo}`;
+                  const prevNote = (known && known.notes) || "";
+                  extra.notes = prevNote ? `${prevNote} \u00b7 ${line}` : line;
+                }
+                return commit("booked", extra);
+              },
               () => bar.replaceChildren(...prev)
             )
           );
