@@ -376,9 +376,26 @@
    * category and the caller's own name. Read it off the screen while the
    * phone is ringing; Copy puts it on the clipboard for anything else.
    */
+  // Maps categories are singular ("Yoga studio"), but the script needs a
+  // plural ("...custom apps for yoga studios").
+  function pluralise(word) {
+    const w = word.trim();
+    if (!w) return w;
+    // "business" needs -es; a word already ending in a single s ("opticians",
+    // "hairdressers") is a plural already and is left alone.
+    if (/(ss|x|z|ch|sh)$/i.test(w)) return `${w}es`;
+    if (/s$/i.test(w)) return w;
+    if (/[^aeiou]y$/i.test(w)) return `${w.slice(0, -1)}ies`;
+    return `${w}s`;
+  }
+
   function scriptPanel(place, onClose) {
-    const trade = (place.category || "businesses like yours").toLowerCase();
-    const name = ME || "Sam";
+    const raw = (place.category || "businesses like yours").toLowerCase();
+    const trade = pluralise(raw);
+    // ME is the CRM identity, which falls back to the login email when the
+    // account has no display name — "My name's kojo.sako@gmail.com" is not a
+    // cold-call opener. An address is never a name, so use the default.
+    const name = ME && !ME.includes("@") ? ME : "Sam";
     const text =
       `Hi, how's it going? My name's ${name}. I saw your business on Google and ` +
       `thought I'd give you a call. I was just wondering how you're finding ` +
@@ -429,7 +446,7 @@
    * greeting. Sends from the Dygiko Zoho account via the CRM's Zoho account so it
    * lands in Sent like anything else.
    */
-  function emailPanel(place, onClose) {
+  function emailPanel(place, known, onClose) {
     const wrap = document.createElement("div");
     wrap.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;width:100%;";
 
@@ -482,11 +499,21 @@
         sendBtn.textContent = "Sent \u2713";
         sendBtn.style.background = "#22c55e";
         if (res.from) label.textContent = `Sent from ${res.from}`;
-        // Deliberately does NOT write to the shared registry. Doing so claimed
-        // the place as a side effect of sending an email, which changed what
-        // the toolbar rendered next time and made it look like sending was
-        // blocked. Sending an email is not a status change.
-        setTimeout(onClose, 1600);
+
+        // Record it against the business. Appended rather than replacing, so
+        // a note already typed there survives — and no status is sent, so
+        // emailing someone doesn't mark them contacted.
+        const line = `Sent an email to ${to}`;
+        const prevNote = (known && known.notes) || "";
+        const note = prevNote.includes(line)
+          ? prevNote
+          : prevNote ? `${prevNote} · ${line}` : line;
+        send(place, null, { notes: note });
+        cache.set(place.key, { ...(cache.get(place.key) || {}), notes: note });
+
+        // Redraw rather than restoring the old buttons, so the Notes box shows
+        // the new line instead of what it held when the panel opened.
+        setTimeout(() => { bar.remove(); render(); }, 1400);
       } else {
         // Show what actually went wrong — "Failed" alone gives nothing to act
         // on when the cause is a mail-server rejection.
@@ -973,7 +1000,7 @@
     bar.appendChild(
       actionButton("\u2709 Email", "#2563eb", () => {
         const prev = [...bar.childNodes];
-        bar.replaceChildren(emailPanel(place, () => bar.replaceChildren(...prev)));
+        bar.replaceChildren(emailPanel(place, known, () => bar.replaceChildren(...prev)));
       })
     );
     bar.appendChild(mark("not_interested", "✕ Not interested"));
