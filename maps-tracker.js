@@ -115,6 +115,15 @@
     return d;
   };
 
+  // UK mobiles are 07… nationally, which normalises to a leading 7 and ten
+  // digits. Worth knowing before you dial: a mobile is usually the owner
+  // directly, a landline is usually whoever is nearest the till. It also
+  // decides whether the deposit link can be texted at all.
+  const isMobile = (raw) => {
+    const d = normalize(raw);
+    return d.length === 10 && d.startsWith("7");
+  };
+
   const cache = new Map(); // normalized phone -> record
 
   // Identity comes from whoever is signed into the CRM — crm-identity.js
@@ -495,12 +504,20 @@
     label.textContent = `\u00a3${DEPOSIT} deposit:`;
     label.style.cssText = "font-size:12px;font-weight:600;color:#0b1b3b;";
 
+    const mobile = isMobile(place.phone);
+
     const text = document.createElement("button");
     text.type = "button";
-    text.textContent = "\u2709 Text link";
+    text.textContent = mobile ? "\u2709 Text link" : "\u2709 Text link (landline)";
+    text.title = mobile
+      ? "Open Messages with the deposit link ready to send"
+      : "This is a landline \u2014 a text won't arrive. Copy the link and email it instead.";
+    text.disabled = !mobile;
     text.style.cssText =
-      "padding:7px 13px;border-radius:8px;border:none;background:#22c55e;color:#fff;" +
-      "font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;";
+      "padding:7px 13px;border-radius:8px;border:none;" +
+      `background:${mobile ? "#22c55e" : "#cbd5e1"};color:#fff;` +
+      `font-size:12px;font-weight:600;cursor:${mobile ? "pointer" : "not-allowed"};` +
+      "font-family:inherit;";
     text.addEventListener("click", () => {
       // sms: with a body is what opens Messages with the text already written.
       const to = (place.phone || "").replace(/\s/g, "");
@@ -593,6 +610,17 @@
       "font-size:13px;font-weight:700;color:#0b1b3b;margin-right:2px;max-width:190px;" +
       "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
     bar.appendChild(title);
+
+    // Mobile or landline, at a glance. A mobile is usually the owner picking
+    // up; a landline is usually whoever is nearest the till, so the opening
+    // line is different. It also says whether the deposit link can be texted.
+    if (place.key) {
+      bar.appendChild(
+        isMobile(place.phone)
+          ? chip("\ud83d\udcf1 Mobile", "#16a34a")
+          : chip("\u260e Landline", "#7c89a3")
+      );
+    }
 
     if (!place.key) {
       bar.appendChild(chip("No phone listed", "#7c89a3"));
