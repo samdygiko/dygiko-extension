@@ -808,7 +808,10 @@
     bar.style.cssText =
       `position:fixed;left:${col.left}px;top:${panelTop()}px;width:${col.width}px;` +
       "display:flex;gap:7px;align-items:center;flex-wrap:wrap;padding:10px 12px;" +
-      `background:${tint ? tint + "14" : "#ffffff"};` +
+      // Layered over solid white, not used as a translucent fill — an alpha
+      // background let the place photo show straight through the card and
+      // made every button unreadable.
+      `background:${tint ? `linear-gradient(${tint}1f, ${tint}1f), #ffffff` : "#ffffff"};` +
       `border:1px solid ${tint ? tint + "66" : "#d6e0f0"};border-radius:12px;` +
       "box-shadow:0 6px 20px rgba(11,27,59,0.16);font-family:Roboto,Arial,sans-serif;" +
       "box-sizing:border-box;z-index:2147483000;";
