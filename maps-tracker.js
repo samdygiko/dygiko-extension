@@ -13,7 +13,6 @@
 
 (() => {
   const BRAND = "dygiko";
-  const SITE = "https://www.dygiko.com";
   // Deposit taken to hold a consultation slot, credited against their first
   // invoice. A booking that costs nothing is a booking that gets forgotten.
   const DEPOSIT = 25;
@@ -113,14 +112,6 @@
     if (d.startsWith("44")) d = d.slice(2);
     if (d.startsWith("0")) d = d.slice(1);
     return d;
-  };
-
-  // UK mobiles are 07… nationally, which normalises to a leading 7 and ten
-  // digits. Only used now to decide whether the deposit link can be texted —
-  // a text to a landline silently never arrives.
-  const isMobile = (raw) => {
-    const d = normalize(raw);
-    return d.length === 10 && d.startsWith("7");
   };
 
   // How many times this number has been dialled from here. Kept in local
@@ -456,12 +447,13 @@
    * greeting. Sends from the Dygiko Zoho account via the CRM's Zoho account so it
    * lands in Sent like anything else.
    */
-  function emailPanel(place, known, onClose) {
+  function emailPanel(place, known, onClose, kind = "postcall") {
+    const deposit = kind === "deposit";
     const wrap = document.createElement("div");
     wrap.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;width:100%;";
 
     const label = document.createElement("span");
-    label.textContent = "Email:";
+    label.textContent = deposit ? `\u00a3${DEPOSIT} link:` : "Email:";
     label.style.cssText = "font-size:12px;font-weight:600;color:#0b1b3b;line-height:1.4;";
 
     const field = (placeholder, width, type = "text") => {
@@ -504,7 +496,7 @@
       }
       sendBtn.textContent = "Sending\u2026";
       sendBtn.disabled = true;
-      const res = await msg({ type: "sendPostCall", to, name: who.value.trim() });
+      const res = await msg({ type: "sendPostCall", to, name: who.value.trim(), kind });
       if (res && res.ok) {
         sendBtn.textContent = "Sent \u2713";
         sendBtn.style.background = "#22c55e";
@@ -513,7 +505,9 @@
         // Record it against the business. Appended rather than replacing, so
         // a note already typed there survives — and no status is sent, so
         // emailing someone doesn't mark them contacted.
-        const line = `Sent an email to ${to}`;
+        const line = deposit
+          ? `Sent the \u00a3${DEPOSIT} deposit link to ${to}`
+          : `Sent an email to ${to}`;
         const prevNote = (known && known.notes) || "";
         const note = prevNote.includes(line)
           ? prevNote
@@ -689,78 +683,30 @@
   }
 
   /**
-   * Shown once a demo is booked: the £25 deposit link, ready to text.
+   * Shown once a demo is booked: the deposit link, emailed.
    *
-   * The link is a plain checkout URL rather than anything generated per
-   * prospect — no order exists until they actually pay, so there is nothing
-   * to clean up if they never do.
+   * It used to offer a text or a copied link. Texting is dead on a landline
+   * and silently so, and a pasted link loses the context — an email carries
+   * the explanation and the signature, and works for every number.
    */
-  function depositPanel(place, iso, onDone) {
+  function depositPanel(place, onDone) {
     const wrap = document.createElement("div");
     wrap.style.cssText = "display:flex;gap:7px;align-items:center;flex-wrap:wrap;width:100%;";
 
-    const link = `${SITE}/checkout?deposit=${DEPOSIT}`;
-    const when = iso
-      ? new Date(iso).toLocaleString("en-GB", {
-          weekday: "short", day: "numeric", month: "short",
-          hour: "2-digit", minute: "2-digit",
-        })
-      : "";
-    const body =
-      `Hi${place.name ? " " + place.name : ""}, thanks for your time — ` +
-      `your consultation is booked${when ? " for " + when : ""}. ` +
-      `Here's the \u00a3${DEPOSIT} deposit to hold the slot, which comes straight off ` +
-      `your first invoice: ${link}`;
-
-    const label = document.createElement("span");
-    label.textContent = `\u00a3${DEPOSIT} deposit:`;
-    label.style.cssText = "font-size:12px;font-weight:600;color:#0b1b3b;";
-
-    const mobile = isMobile(place.phone);
-
-    const text = document.createElement("button");
-    text.type = "button";
-    text.textContent = mobile ? "\u2709 Text link" : "\u2709 Text link (landline)";
-    text.title = mobile
-      ? "Open Messages with the deposit link ready to send"
-      : "This is a landline \u2014 a text won't arrive. Copy the link and email it instead.";
-    text.disabled = !mobile;
-    text.style.cssText =
-      "padding:7px 13px;border-radius:8px;border:none;" +
-      `background:${mobile ? "#22c55e" : "#cbd5e1"};color:#fff;` +
-      `font-size:12px;font-weight:600;cursor:${mobile ? "pointer" : "not-allowed"};` +
-      "font-family:inherit;";
-    text.addEventListener("click", () => {
-      // sms: with a body is what opens Messages with the text already written.
-      const to = (place.phone || "").replace(/\s/g, "");
-      window.open(`sms:${to}${to ? "&" : "?"}body=${encodeURIComponent(body)}`, "_blank");
-    });
-
-    const copy = document.createElement("button");
-    copy.type = "button";
-    copy.textContent = "Copy link";
-    copy.style.cssText =
-      "padding:7px 11px;border-radius:8px;border:1px solid #d6e0f0;background:transparent;" +
-      "color:#44516b;font-size:12px;cursor:pointer;font-family:inherit;";
-    copy.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(link);
-        copy.textContent = "Copied";
-      } catch {
-        copy.textContent = "Copy failed";
-      }
-      setTimeout(() => { copy.textContent = "Copy link"; }, 1500);
-    });
+    const form = emailPanel(place, cache.get(place.key), onDone, "deposit");
+    form.style.width = "auto";
+    form.style.flex = "1 1 auto";
 
     const skip = document.createElement("button");
     skip.type = "button";
     skip.textContent = "Skip";
+    skip.title = "Book it without asking for the deposit";
     skip.style.cssText =
       "padding:7px 11px;border-radius:8px;border:none;background:transparent;" +
       "color:#7c89a3;font-size:12px;cursor:pointer;font-family:inherit;";
     skip.addEventListener("click", onDone);
 
-    wrap.append(label, text, copy, skip);
+    wrap.append(form, skip);
     return wrap;
   }
 
@@ -969,7 +915,7 @@
           // Keep the bar up one more beat to offer the deposit link — the
           // moment right after booking is the only time they're expecting it.
           bar.replaceChildren(
-            depositPanel(place, extra.bookingDateTime || "", () => { bar.remove(); render(); })
+            depositPanel(place, () => { bar.remove(); render(); })
           );
           return;
         }

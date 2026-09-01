@@ -63,11 +63,11 @@ async function setContacted(payload) {
 }
 
 /** Post-call email, sent from Dygiko's Zoho account. */
-async function sendPostCall(to, name) {
+async function sendPostCall(to, name, kind) {
   const res = await fetch("https://www.dygiko.com/api/send-postcall", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: "dygiko-ext-7a2c5e91", to, name }),
+    body: JSON.stringify({ token: "dygiko-ext-7a2c5e91", to, name, kind }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || "Send failed");
@@ -208,7 +208,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true; // keep the channel open for async sendResponse
   }
   if (msg && msg.type === "sendPostCall") {
-    sendPostCall(msg.to, msg.name)
+    sendPostCall(msg.to, msg.name, msg.kind)
       .then(() => sendResponse({ ok: true }))
       .catch((e) => sendResponse({ ok: false, error: String(e) }));
     return true;
