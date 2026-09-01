@@ -799,10 +799,17 @@
     // varies the panel width with the window, and a hardcoded left/width
     // overhangs onto the map.
     const col = panelRect();
+    const known = cache.get(place.key);
+    // Tint the whole card in the status colour once one is set — red for not
+    // interested, green for booked. Carries the state at a glance, so the
+    // status doesn't need repeating on a button as well.
+    const st = known && known.status;
+    const tint = st ? STATUS_COLOUR[st] || ACCENT : null;
     bar.style.cssText =
       `position:fixed;left:${col.left}px;top:${panelTop()}px;width:${col.width}px;` +
       "display:flex;gap:7px;align-items:center;flex-wrap:wrap;padding:10px 12px;" +
-      "background:#ffffff;border:1px solid #d6e0f0;border-radius:12px;" +
+      `background:${tint ? tint + "14" : "#ffffff"};` +
+      `border:1px solid ${tint ? tint + "66" : "#d6e0f0"};border-radius:12px;` +
       "box-shadow:0 6px 20px rgba(11,27,59,0.16);font-family:Roboto,Arial,sans-serif;" +
       "box-sizing:border-box;z-index:2147483000;";
 
@@ -862,8 +869,6 @@
       document.body.appendChild(bar);
       return;
     }
-
-    const known = cache.get(place.key);
 
     // Someone else is already working this one. Show who and stop, rather
     // than offering buttons that would let two people call the same shop.
@@ -1003,8 +1008,10 @@
         bar.replaceChildren(emailPanel(place, known, () => bar.replaceChildren(...prev)));
       })
     );
-    bar.appendChild(mark("not_interested", "✕ Not interested"));
-    bar.appendChild(mark("booked", "📅 Demo booked"));
+    // Skip the button for whatever it already is — setting it again does
+    // nothing, and it read as the status being listed twice.
+    if (st !== "not_interested") bar.appendChild(mark("not_interested", "✕ Not interested"));
+    if (st !== "booked") bar.appendChild(mark("booked", "📅 Demo booked"));
     bar.appendChild(noteField(place, known));
 
     document.body.appendChild(bar);
