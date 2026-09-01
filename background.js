@@ -16,8 +16,13 @@
  * the tab also means Teams is already loaded, so the form appears at once
  * instead of after a cold boot.
  */
+// Teams free (personal accounts) runs on teams.live.com; work/school runs on
+// teams.microsoft.com, and the deeplink redirects between them. Match both or
+// the reuse check never finds the tab and every booking opens another one.
+const TEAMS_HOSTS = ["https://teams.microsoft.com/*", "https://teams.live.com/*"];
+
 async function openTeams(url) {
-  const existing = await chrome.tabs.query({ url: "https://teams.microsoft.com/*" });
+  const existing = await chrome.tabs.query({ url: TEAMS_HOSTS });
   if (existing.length) {
     const tab = existing[0];
     await chrome.tabs.update(tab.id, { url, active: true });
