@@ -435,7 +435,7 @@
 
     const label = document.createElement("span");
     label.textContent = "Email:";
-    label.style.cssText = "font-size:12px;font-weight:600;color:#0b1b3b;";
+    label.style.cssText = "font-size:12px;font-weight:600;color:#0b1b3b;line-height:1.4;";
 
     const field = (placeholder, width, type = "text") => {
       const i = document.createElement("input");
@@ -481,20 +481,23 @@
       if (res && res.ok) {
         sendBtn.textContent = "Sent \u2713";
         sendBtn.style.background = "#22c55e";
-        // Zoho may have refused the requested From and fallen back, so say
-        // which address it actually went out as rather than assuming.
-        if (res.from) {
-          label.textContent = `Sent from ${res.from}`;
-          label.style.color = res.from === "info@dygiko.com" ? "#16a34a" : "#b45309";
-        }
-        // Jot the address into the note so the address isn't lost — the shared
-        // registry has no email field of its own.
-        send(place, null, { notes: `Emailed ${to}` });
-        setTimeout(onClose, 1200);
+        if (res.from) label.textContent = `Sent from ${res.from}`;
+        // Deliberately does NOT write to the shared registry. Doing so claimed
+        // the place as a side effect of sending an email, which changed what
+        // the toolbar rendered next time and made it look like sending was
+        // blocked. Sending an email is not a status change.
+        setTimeout(onClose, 1600);
       } else {
+        // Show what actually went wrong — "Failed" alone gives nothing to act
+        // on when the cause is a mail-server rejection.
         sendBtn.textContent = "Failed";
         sendBtn.disabled = false;
-        setTimeout(() => { sendBtn.textContent = "Send"; }, 1800);
+        if (res && res.error) {
+          label.textContent = String(res.error).slice(0, 120);
+          label.style.color = "#ef4444";
+          label.style.flex = "1 1 100%";
+        }
+        setTimeout(() => { sendBtn.textContent = "Send"; }, 2500);
       }
     };
 
