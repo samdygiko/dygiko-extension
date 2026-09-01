@@ -410,6 +410,16 @@
     body.style.cssText =
       "margin:0;font-size:13.5px;line-height:1.55;color:#0b1b3b;font-family:inherit;";
 
+    // A prompt to yourself, not a line to read out — greyed and italic so it
+    // never gets read aloud by mistake, and left out of Copy so it can't end
+    // up pasted into a message to a prospect.
+    const reminder = document.createElement("p");
+    reminder.textContent =
+      "(Don't forget we offer social media management and websites also)";
+    reminder.style.cssText =
+      "margin:0;font-size:12.5px;line-height:1.5;color:#7c89a3;font-style:italic;" +
+      "font-family:inherit;";
+
     const row = document.createElement("div");
     row.style.cssText = "display:flex;gap:7px;align-items:center;";
 
@@ -436,7 +446,7 @@
     close.addEventListener("click", onClose);
 
     row.append(copy, close);
-    wrap.append(body, row);
+    wrap.append(body, reminder, row);
     return wrap;
   }
 
