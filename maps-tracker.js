@@ -413,12 +413,15 @@
      * details already filled in, using whichever Microsoft account is signed
      * into the browser.
      *
-     * This deliberately targets Teams rather than an Outlook calendar compose:
-     * a meeting scheduled in Teams gets its join link automatically, whereas
-     * the Outlook deeplink has no parameter for the "Teams meeting" toggle
-     * (only the Graph API can set that) and left it to be ticked by hand.
+     * Teams rather than an Outlook calendar compose, because a meeting
+     * scheduled in Teams gets its join link automatically — the Outlook
+     * deeplink has no parameter for the "Teams meeting" toggle.
      *
-     * Everything is pre-filled, so the only step left is Send.
+     * The deeplink's own subject/startTime params are ignored on the free
+     * Teams plan (the form opens blank at the next half hour regardless), so
+     * the booking is stashed in storage and teams-fill.js types it into the
+     * form once it appears. The params are still sent in case a paid plan
+     * honours them.
      */
     const openTeams = (iso) => {
       const start = new Date(iso);
@@ -450,16 +453,30 @@
         endTime: stamp(end),
         content: body,
       });
-      // Teams' own scheduling form rather than an Outlook calendar compose.
-      // A meeting created here IS a Teams meeting, so the join link is
-      // generated automatically — no toggle to remember, just Send.
-      window.open(`https://teams.microsoft.com/l/meeting/new?${qs}`, "_blank", "noopener");
+      const title = `Dygiko \u2014 consultation call with ${place.name}`;
+      const url = `https://teams.microsoft.com/l/meeting/new?${qs}`;
+
+      // Hand the details to teams-fill.js, then let the worker reuse the
+      // existing Teams tab rather than stacking up a new one per booking.
+      const go = () => msg({ type: "openTeams", url });
+      if (alive()) {
+        try {
+          chrome.storage.local.set(
+            { dygikoPendingMeeting: { title, details: body, at: Date.now() } },
+            go
+          );
+        } catch {
+          go();
+        }
+      } else {
+        go();
+      }
     };
 
     const teams = document.createElement("button");
     teams.type = "button";
-    teams.textContent = "Confirm + Teams";
-    teams.title = "Save the booking and open Teams with the meeting pre-filled";
+    teams.textContent = "Teams";
+    teams.title = "Save the booking and open Teams with the meeting filled in";
     teams.style.cssText =
       "padding:7px 13px;border-radius:8px;border:none;background:#4b53bc;color:#fff;" +
       "font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;";

@@ -8,6 +8,25 @@
 // host_permissions. No tab/window is ever opened.
 
 
+/**
+ * Open the Teams scheduling form, reusing an existing Teams tab.
+ *
+ * A new tab per booking meant a pile of Teams tabs by the end of a calling
+ * session, each signed in and each holding a half-finished meeting. Reusing
+ * the tab also means Teams is already loaded, so the form appears at once
+ * instead of after a cold boot.
+ */
+async function openTeams(url) {
+  const existing = await chrome.tabs.query({ url: "https://teams.microsoft.com/*" });
+  if (existing.length) {
+    const tab = existing[0];
+    await chrome.tabs.update(tab.id, { url, active: true });
+    if (tab.windowId != null) await chrome.windows.update(tab.windowId, { focused: true });
+    return;
+  }
+  await chrome.tabs.create({ url, active: true });
+}
+
 // --- Shared call registry -------------------------------------------------
 // Lives on the Kojo API for BOTH brands, so Kojo and Dygiko can see who each
 // other has already rung. Keyed on the normalized phone number.
@@ -167,6 +186,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       .then((r) => sendResponse({ ok: true, ...r }))
       .catch((e) => sendResponse({ ok: false, error: String(e) }));
     return true; // keep the channel open for async sendResponse
+  }
+  if (msg && msg.type === "openTeams") {
+    openTeams(msg.url)
+      .then(() => sendResponse({ ok: true }))
+      .catch((e) => sendResponse({ ok: false, error: String(e) }));
+    return true;
   }
   if (msg && msg.type === "queueBatch") {
     queueBatch(msg.items)

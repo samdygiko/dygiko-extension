@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Dygiko \u2014 Call Tracker",
-  "version": "2.7.1",
+  "version": "2.8.0",
   "description": "Track who you've called on Google Maps. Mark not interested, add a note, or book a demo into your Dygiko CRM.",
   "permissions": [
-    "storage"
+    "storage",
+    "tabs"
   ],
   "host_permissions": [
     "https://www.google.com/*",
@@ -13,7 +14,8 @@
     "https://dygiko.com/*",
     "https://www.dygiko.com/*",
     "https://kojobuilds.com/*",
-    "https://www.kojobuilds.com/*"
+    "https://www.kojobuilds.com/*",
+    "https://teams.microsoft.com/*"
   ],
   "action": {
     "default_title": "Dygiko \u2014 Call Tracker (open a business on Google Maps)"
@@ -46,6 +48,16 @@
       ],
       "js": [
         "crm-identity.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://teams.microsoft.com/*"
+      ],
+      "js": [
+        "teams-fill.js"
       ],
       "run_at": "document_idle",
       "all_frames": false
