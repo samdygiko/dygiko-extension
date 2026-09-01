@@ -429,6 +429,12 @@
       if (res && res.ok) {
         sendBtn.textContent = "Sent \u2713";
         sendBtn.style.background = "#22c55e";
+        // Zoho may have refused the requested From and fallen back, so say
+        // which address it actually went out as rather than assuming.
+        if (res.from) {
+          label.textContent = `Sent from ${res.from}`;
+          label.style.color = res.from === "info@dygiko.com" ? "#16a34a" : "#b45309";
+        }
         // Jot the address into the note so the address isn't lost — the shared
         // registry has no email field of its own.
         send(place, null, { notes: `Emailed ${to}` });
