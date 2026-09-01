@@ -62,11 +62,26 @@ async function setContacted(payload) {
   return res.json();
 }
 
-async function addLead(lead) {
-  const res = await fetch("https://www.kojobuilds.com/api/add-lead", {
+/** Post-call email, sent from Dygiko's Zoho account. */
+async function sendPostCall(to, name) {
+  const res = await fetch("https://www.dygiko.com/api/send-postcall", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: "kojo-ext-9f3b7c21", ...lead }),
+    body: JSON.stringify({ token: "dygiko-ext-7a2c5e91", to, name }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Send failed");
+  return data;
+}
+
+async function addLead(lead) {
+  // Dygiko's own CRM — this used to post to kojobuilds.com, which quietly filed
+  // every lead Sam captured into Kojo's CRM instead of his. The shared
+  // contacted registry above stays on Kojo on purpose: that one IS cross-brand.
+  const res = await fetch("https://www.dygiko.com/api/add-lead", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: "dygiko-ext-7a2c5e91", ...lead }),
   });
   return res.json();
 }
@@ -191,6 +206,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       .then((r) => sendResponse({ ok: true, ...r }))
       .catch((e) => sendResponse({ ok: false, error: String(e) }));
     return true; // keep the channel open for async sendResponse
+  }
+  if (msg && msg.type === "sendPostCall") {
+    sendPostCall(msg.to, msg.name)
+      .then(() => sendResponse({ ok: true }))
+      .catch((e) => sendResponse({ ok: false, error: String(e) }));
+    return true;
   }
   if (msg && msg.type === "openTeams") {
     openTeams(msg.url)

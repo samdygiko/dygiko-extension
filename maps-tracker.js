@@ -116,13 +116,42 @@
   };
 
   // UK mobiles are 07… nationally, which normalises to a leading 7 and ten
-  // digits. Worth knowing before you dial: a mobile is usually the owner
-  // directly, a landline is usually whoever is nearest the till. It also
-  // decides whether the deposit link can be texted at all.
+  // digits. Only used now to decide whether the deposit link can be texted —
+  // a text to a landline silently never arrives.
   const isMobile = (raw) => {
     const d = normalize(raw);
     return d.length === 10 && d.startsWith("7");
   };
+
+  // How many times this number has been dialled from here. Kept in local
+  // storage rather than the shared registry: it answers "have I already tried
+  // this one today", which is a per-caller question. Loaded once into memory
+  // so the chip can render synchronously.
+  const CALLS_KEY = "dygikoCallCounts";
+  let CALLS = {};
+
+  function loadCalls() {
+    return new Promise((resolve) => {
+      if (!alive()) { resolve(); return; }
+      try {
+        chrome.storage.local.get([CALLS_KEY], (r) => {
+          if (!chrome.runtime.lastError) CALLS = (r && r[CALLS_KEY]) || {};
+          resolve();
+        });
+      } catch {
+        resolve();
+      }
+    });
+  }
+
+  function bumpCall(key) {
+    if (!key) return 0;
+    CALLS[key] = (CALLS[key] || 0) + 1;
+    if (alive()) {
+      try { chrome.storage.local.set({ [CALLS_KEY]: CALLS }); } catch { /* orphaned */ }
+    }
+    return CALLS[key];
+  }
 
   const cache = new Map(); // normalized phone -> record
 
@@ -324,7 +353,7 @@
   }
 
   /** Tel link styled like the status buttons — one tap to dial. */
-  function callButton(place) {
+  function callButton(place, onCounted) {
     const a = document.createElement("a");
     a.href = "tel:" + place.phone.replace(/\s+/g, "");
     a.textContent = "\u260E Call";
@@ -332,8 +361,93 @@
       "padding:7px 12px;border-radius:8px;border:1px solid #1f3a3466;background:#1f3a3414;" +
       "color:#1f3a34;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;" +
       "text-decoration:none;display:inline-block;";
-    a.addEventListener("click", (e) => e.stopPropagation());
+    a.addEventListener("click", (e) => {
+      e.stopPropagation();
+      // Counted on the dial, not on an answer — the point is to know you have
+      // already tried this number, however it went.
+      const count = bumpCall(place.key);
+      if (onCounted) onCounted(count);
+    });
     return a;
+  }
+
+  /**
+   * Post-call email. Google Maps almost never lists an email address, so this
+   * asks for one — you get it on the call — plus their first name for the
+   * greeting. Sends from the Dygiko Zoho account via the CRM's Zoho account so it
+   * lands in Sent like anything else.
+   */
+  function emailPanel(place, onClose) {
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;width:100%;";
+
+    const label = document.createElement("span");
+    label.textContent = "Email:";
+    label.style.cssText = "font-size:12px;font-weight:600;color:#0b1b3b;";
+
+    const field = (placeholder, width, type = "text") => {
+      const i = document.createElement("input");
+      i.type = type;
+      i.placeholder = placeholder;
+      i.style.cssText =
+        `flex:0 1 ${width}px;min-width:110px;padding:7px 10px;border-radius:8px;` +
+        "border:1px solid #d6e0f0;background:#fff;color:#0b1b3b;font-size:12px;" +
+        "font-family:inherit;outline:none;";
+      // Maps listens for single-key shortcuts on the document.
+      i.addEventListener("keydown", (e) => e.stopPropagation());
+      return i;
+    };
+
+    const addr = field("their@email.com", 190, "email");
+    const who = field("Their name", 120);
+
+    const sendBtn = document.createElement("button");
+    sendBtn.type = "button";
+    sendBtn.textContent = "Send";
+    sendBtn.style.cssText =
+      "padding:7px 13px;border-radius:8px;border:none;background:#2563eb;color:#fff;" +
+      "font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;";
+
+    const no = document.createElement("button");
+    no.type = "button";
+    no.textContent = "Cancel";
+    no.style.cssText =
+      "padding:7px 11px;border-radius:8px;border:1px solid #d6e0f0;background:transparent;" +
+      "color:#7c89a3;font-size:12px;cursor:pointer;font-family:inherit;";
+    no.addEventListener("click", onClose);
+
+    const fire = async () => {
+      const to = addr.value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+        addr.style.borderColor = "#ef4444";
+        addr.focus();
+        return;
+      }
+      sendBtn.textContent = "Sending\u2026";
+      sendBtn.disabled = true;
+      const res = await msg({ type: "sendPostCall", to, name: who.value.trim() });
+      if (res && res.ok) {
+        sendBtn.textContent = "Sent \u2713";
+        sendBtn.style.background = "#22c55e";
+        // Jot the address into the note so the address isn't lost — the shared
+        // registry has no email field of its own.
+        send(place, null, { notes: `Emailed ${to}` });
+        setTimeout(onClose, 1200);
+      } else {
+        sendBtn.textContent = "Failed";
+        sendBtn.disabled = false;
+        setTimeout(() => { sendBtn.textContent = "Send"; }, 1800);
+      }
+    };
+
+    sendBtn.addEventListener("click", fire);
+    [addr, who].forEach((i) =>
+      i.addEventListener("keydown", (e) => { if (e.key === "Enter") fire(); })
+    );
+
+    wrap.append(label, addr, who, sendBtn, no);
+    setTimeout(() => addr.focus(), 0);
+    return wrap;
   }
 
   /**
@@ -611,16 +725,20 @@
       "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
     bar.appendChild(title);
 
-    // Mobile or landline, at a glance. A mobile is usually the owner picking
-    // up; a landline is usually whoever is nearest the till, so the opening
-    // line is different. It also says whether the deposit link can be texted.
-    if (place.key) {
-      bar.appendChild(
-        isMobile(place.phone)
-          ? chip("\ud83d\udcf1 Mobile", "#16a34a")
-          : chip("\u260e Landline", "#7c89a3")
-      );
-    }
+    // How many times this number has been dialled. Hidden until the first
+    // call — no chip is itself the signal that it's untouched.
+    let callChip = null;
+    const showCalls = (count) => {
+      if (!count) return;
+      if (callChip) {
+        callChip.textContent = `\u00d7${count}`;
+        return;
+      }
+      callChip = chip(`\u00d7${count}`, "#2563eb");
+      callChip.title = "Times you've dialled this number";
+      title.insertAdjacentElement("afterend", callChip);
+    };
+    if (place.key) showCalls(CALLS[place.key] || 0);
 
     if (!place.key) {
       bar.appendChild(chip("No phone listed", "#7c89a3"));
@@ -783,8 +901,14 @@
     // No "Called" button on purpose — a dial with no answer isn't contact,
     // and marking it as such would make you skip a business you never spoke
     // to. Status only moves once someone actually responds.
-    bar.appendChild(callButton(place));
+    bar.appendChild(callButton(place, showCalls));
 
+    bar.appendChild(
+      actionButton("\u2709 Email", "#2563eb", () => {
+        const prev = [...bar.childNodes];
+        bar.replaceChildren(emailPanel(place, () => bar.replaceChildren(...prev)));
+      })
+    );
     bar.appendChild(mark("not_interested", "✕ Not interested"));
     bar.appendChild(mark("booked", "📅 Demo booked"));
     bar.appendChild(noteField(place, known));
@@ -813,6 +937,7 @@
     timer = setTimeout(refresh, 450);
   });
   observer.observe(document.body, { childList: true, subtree: true });
-  // Identity first — the claim check is meaningless without it.
-  whoAmI().then(() => setTimeout(refresh, 900));
+  // Identity first — the claim check is meaningless without it. Call counts
+  // load alongside so the chip can render on the first paint.
+  Promise.all([whoAmI(), loadCalls()]).then(() => setTimeout(refresh, 900));
 })();
